@@ -108,7 +108,12 @@ bearing 口径：世界坐标弧度角（y 向下），`0` = 正东(+x)，`+π/2
 - **telegraph 文案**：有锚点且 `lineX` 有限时为「第 N 波来袭 · 前方约 Xpx」（防线语义），否则回退 bearing 八方位。
 - **已知语义分歧（已定案 2026-10-31）**：`standardScale.maxPerWave` 语义定案为「**单波总敌数**封顶」（旧「每 unit 各自封顶」作废）；新增 `maxPerNode=24`（单节点总量闸，补上旧波次路径绕过铺敌上限的缺口）与 `maxAlivePerWave`（同波同屏上限）。页面按节点预算**按防线均分**并**按兵种比例裁剪**；超出同屏上限的单位进待投送队列，由击杀驱动在**摄像机视口外**逐辆补投（0.25s 节流）。三值 `[PLACEHOLDER]` 待 `measure-encounter` 标定。实测效果见 `DEVELOPMENT-batches-2026-10.md` §4.187（diff=1×6 防线 60→24 辆、单波峰值 14→≤6）。
   - **数值沿革（2026-11-02 订正）**：~~`maxAlivePerWave=4`~~ → **`maxAlivePerWave=8`**（`maxPerWave` 同步 6→8）。依据：12 辆同屏压测 §4.194（8 敌 + 2 友 + 1 玩家全层 PASS，1080p EMA 16.62ms、4→8 敌边际成本 ≈0）+ 用户 2026-11-01 裁定「1+2」落地（§4.195）。关系不变式 `maxAlivePerWave ≤ maxPerWave` 由 `test-encounter` ⑯d 锁住。**现行唯一口径 = `js/tank_rules.js` 的 `RULES.encounter.standardScale`**（当前 `{ maxPerWave: 8, maxPerNode: 24, maxAlivePerWave: 8 }`）。
-  - **2026-11-02 用户裁定 D4**：同屏活体上限改为**按难度分档**（低难度回收、高难度维持 8）；分档值待 MS3 校准，标 `[PLACEHOLDER]`。
+  - **2026-11-02 用户裁定 D4：同屏活体上限按难度分档**（低难度回收、高难度维持 8）。机制与标定值于 2026-12-24 落地（§4.221），**现行唯一口径 = `RULES.encounter.aliveByDifficulty`**：`{ enabled: false, tiers: [{ upTo: 0.25, cap: 4 }, { cap: 8 }] }`。
+    - **判定**：纯函数 `aliveCapForDifficulty(difficulty, RULES.encounter)`（`js/tank_encounter.js`）。`enabled=true` 时取第一个 `difficulty ≤ upTo` 的档的 `cap`，都不满足取末档；任何档位都不得超过天花板 `standardScale.maxAlivePerWave`。难度为 NaN、档位缺 `cap`、`tiers` 为空等情况一律返回天花板；`cap` 下钳到 1。
+    - **页面消费**：首批投送与击杀后补投都经页面统一入口 `waveAliveCapFor(difficulty)`（`tank_battle.html`），不得直接读天花板。
+    - **默认关闭**：`enabled=false` 时各难度一律等于 `maxAlivePerWave`，行为与分档前逐字段一致。实测低档 4 只把低难度节点的同屏峰值从 5 压到 4，清场用时与受伤没有可分辨的变化，所以**不启用为默认路径**（用户 2026-12-25 裁定「保持关闭」，见 §4.221）；现行正式局各难度的同屏上限因此都是 8。
+    - **适用范围**：正式局单波敌数是 4~6 辆（`maxPerNode` 按防线均分后封顶），天花板 8 在任何难度下都不起作用；低档只有取 4 或更低才有实际效果。
+    - 标定数据与测量局限见 `DEVELOPMENT-batches-2026-12.md` §4.221。
 
 ### 正式局开关态（2026-12-24：D2/D3 已启用，节点任务类型仍关闭）
 
