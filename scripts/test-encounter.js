@@ -1082,6 +1082,57 @@ section('⑯ 标准模式钳制参数（D1a）');
      '⑯f 负向构造未污染 RULES 本体（三键仍为原值）');
 }
 
+// ============ ⑰ 同屏活体上限按难度分档（D4，2026-11-02 用户裁定；机制 2026-12-24 §4.221）============
+// 本段锁三件事：① 默认关闭态恒等于天花板（零回归）；② 开启后按难度取档且不超过天花板；
+// ③ 非法输入（难度 NaN / 档位缺失 / cap 越界）一律退回安全值，绝不返回 0 或 NaN 让补投停摆。
+{
+  const tier = RULES.encounter.aliveByDifficulty;
+  const sc = RULES.encounter.standardScale;
+  const cap = ENC.aliveCapForDifficulty;
+  ok(typeof cap === 'function', '⑰a aliveCapForDifficulty 已导出');
+  ok(tier && tier.enabled === false, '⑰a RULES.encounter.aliveByDifficulty.enabled 默认 false（零回归）');
+  ok(tier && Array.isArray(tier.tiers) && tier.tiers.length >= 2
+     && tier.tiers.every(t => Number.isFinite(t.cap) && t.cap >= 1)
+     && !Number.isFinite(tier.tiers[tier.tiers.length - 1].upTo),
+     '⑰a tiers 至少两档、每档 cap 为正数，末档不带 upTo（代表高难度）');
+
+  // ① 关闭态：任何难度都等于天花板（与分档前逐字段一致）
+  ok(cap(0.15, RULES.encounter) === sc.maxAlivePerWave && cap(0.95, RULES.encounter) === sc.maxAlivePerWave,
+     `⑰b 关闭态：低/高难度都返回天花板 ${sc.maxAlivePerWave}`);
+  // ①b 标定值（2026-12-24 §4.221）：RULES 里的分档值就是实测标定值；只把 enabled 翻成 true 的副本
+  //   必须在低难度给出 4、在高难度给出天花板——防止「值填了但开关一开对不上」。
+  const calibrated = Object.assign({}, RULES.encounter,
+    { aliveByDifficulty: Object.assign({}, tier, { enabled: true }) });
+  ok(tier.tiers[0].upTo === 0.25 && tier.tiers[0].cap === 4 && tier.tiers[1].cap === sc.maxAlivePerWave,
+     '⑰b 标定值：低档 ≤0.25 取 4、高档取天花板（RULES 现行值）');
+  ok(cap(0.15, calibrated) === 4 && cap(0.22, calibrated) === 4 && cap(0.35, calibrated) === sc.maxAlivePerWave
+     && cap(0.42, calibrated) === sc.maxAlivePerWave,
+     '⑰b 负向：只翻开关的副本在节点 0/1 给出 4、节点 3/4 给出天花板（与实测同屏峰值口径一致）');
+  ok(cap(0.15, { standardScale: sc }) === sc.maxAlivePerWave,
+     '⑰b 负向：没有 aliveByDifficulty 键时同样返回天花板（旧配置不崩）');
+
+  // ② 开启态（用副本，不改 RULES 本体）
+  const on = { standardScale: sc, aliveByDifficulty: { enabled: true, tiers: [{ upTo: 0.25, cap: 4 }, { cap: 8 }] } };
+  ok(cap(0.15, on) === 4, `⑰c 开启态：难度 0.15 ≤ 0.25 ⇒ 低档 4（实到 ${cap(0.15, on)}）`);
+  ok(cap(0.25, on) === 4, '⑰c 边界：难度恰等于 upTo 仍归低档（≤ 含等号）');
+  ok(cap(0.26, on) === 8, `⑰c 难度 0.26 > 0.25 ⇒ 末档 8（实到 ${cap(0.26, on)}）`);
+  ok(cap(1.15, on) === 8, '⑰c 难度上限 1.15 ⇒ 仍为末档 8');
+
+  // ③ 非法与越界输入
+  ok(cap(NaN, on) === 8 && cap(undefined, on) === 8,
+     '⑰d 负向：难度为 NaN / undefined ⇒ 不猜档，返回天花板');
+  const over = { standardScale: sc, aliveByDifficulty: { enabled: true, tiers: [{ upTo: 0.25, cap: 99 }, { cap: 8 }] } };
+  ok(cap(0.15, over) === 8, `⑰d 负向：低档 cap=99 超过天花板 ⇒ 被钳到 ${sc.maxAlivePerWave}（实到 ${cap(0.15, over)}）`);
+  const bad = { standardScale: sc, aliveByDifficulty: { enabled: true, tiers: [{ upTo: 0.25 }, { cap: 8 }] } };
+  ok(cap(0.15, bad) === 8, '⑰d 负向：档位缺 cap ⇒ 该档退回天花板');
+  ok(cap(0.15, { standardScale: sc, aliveByDifficulty: { enabled: true, tiers: [] } }) === 8,
+     '⑰d 负向：tiers 为空 ⇒ 返回天花板');
+  ok(cap(0.15, { standardScale: { maxAlivePerWave: 8 }, aliveByDifficulty: { enabled: true, tiers: [{ upTo: 1, cap: 0 }] } }) === 1,
+     '⑰d 负向：cap=0 被下钳到 1（分批投送不会因上限 0 而停摆）');
+  ok(RULES.encounter.aliveByDifficulty.enabled === false,
+     '⑰e 上述构造全部用副本，RULES 本体仍是关闭态');
+}
+
 // ================= 2026-11-02 M3-E/F/G：节点任务类型的胜利条件（defend / capture / breakthrough） =================
 // 类型只换胜利条件、不新开管线：仍走 telegraph→wave→breather/lineHold，终局载荷带类型字段。
 {

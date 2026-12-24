@@ -1177,6 +1177,19 @@ const RULES = {
     //   [PLACEHOLDER] 以上 24 / 8 / 8 三个数值待 `measure-encounter --mode=real` 实测标定，
     //   标定依据写进 `specs/combat/encounter-pacing.md`；未标定前不得按体感微调。
     standardScale: { diffCountScale: 3, maxPerWave: 8, maxPerNode: 24, maxAlivePerWave: 8 },
+    // --- 2026-11-02 用户裁定 D4：同屏活体上限按难度分档（机制 2026-12-24 落地，§4.221）---
+    //   「低难度回收、高难度维持 8」。`standardScale.maxAlivePerWave` 从此是**天花板**：
+    //   任何难度的档位都不得超过它。`enabled=false`（默认）⇒ 各难度一律等于 maxAlivePerWave，
+    //   行为与分档前逐字段一致（零回归）。
+    //   enabled=true 时按 tiers 顺序取**第一个 `difficulty ≤ upTo`** 的档的 cap；全部不满足取末档
+    //   （末档不写 upTo，代表高难度）。判定入口是纯函数 `aliveCapForDifficulty(difficulty, RULES.encounter)`
+    //   （js/tank_encounter.js）；页面两处消费（首批投送 / 击杀后补投）都必须走它，不得直接读天花板。
+    //   分档值（2026-12-24 标定，§4.221）：低档 = 难度 ≤ 0.25（新局节点 0 的 15% 与节点 1 的 22%）取 4，
+    //   更高难度取天花板 8。**默认仍是 enabled=false**：实测低档 4 只把低难度节点的同屏峰值从 5 压到 4，
+    //   清场用时与受伤都没有可分辨的变化，用户已于 2026-12-25 裁定**保持关闭**（§4.221）。
+    //   注：正式局单波敌数是 4~6 辆（`maxPerNode` 按防线均分后封顶），天花板 8 在任何难度下都不起作用，
+    //   所以高档「维持 8」等价于不设限；低档只有取到 4 或更低才有实际效果。
+    aliveByDifficulty: { enabled: false, tiers: [{ upTo: 0.25, cap: 4 }, { cap: 8 }] },
     // 2026-10-30 防线式波次（用户裁定）：标准模式节拍改「防线驱动」——前一波清完后
     //   不再定时 breather 后全量刷，而是等玩家推进过当前防线才 telegraph 下一波。
     //   `lineAdvanceMargin`：玩家 x 距下一防线 x 多少 px 内触发下一波 telegraph。

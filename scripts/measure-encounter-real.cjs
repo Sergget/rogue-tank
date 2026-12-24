@@ -35,6 +35,35 @@ const DEFAULT_PORT = 8000;
 const ALT_PORT = 8141;
 const CAP_S = Number(process.env.CAP) || 300;
 const NODE_INDEX = Number(process.env.NODE) || 0;
+// 2026-12-24（D4 分档标定）：`NODES` = 一局内连续推进的节点数。默认 1 = 单节点口径不变；
+//   ≥2 启用「连续节点模式」：节点清场后探针自己开到出口 → 结算 → 选卡 → 下一节点，直到打满或离场。
+//   为什么需要：新局难度等级强制为 0，节点难度只随序号上升（节点 0 恒 15%）——「低/高难度」
+//   就是同一局里的前段与后段节点，普通节点只能真打过去（Boss 节点可用 SKIP=1 跳过）。
+//   连带收益：后段节点带前面选到的卡牌，比「无卡的节点 0」更接近 D1 的「带卡牌/商店的真局」口径。
+const NODES = Math.max(1, Number(process.env.NODES) || 1);
+// 2026-12-24（D4 分档标定）：`SKIP=1` 连续节点模式下跳过非导演战斗节点（正式局里只有 Boss 节点），
+//   经页面测试钩子 __TEST__.jumpToNode 直接进入下一节点；跳过的行不计入 NODES 目标。缺省不跳。
+const SKIP = process.env.SKIP === '1';
+// 2026-12-24（D4 分档标定）：`ALIVE` 临时覆盖同屏活体上限（RULES.encounter.standardScale.maxAlivePerWave）。
+//   只改页面内的运行时值、不改文件；不填 = 用默认值。用于「同一节点、不同上限」的对照测量。
+const ALIVE = (process.env.ALIVE === undefined || process.env.ALIVE === '') ? null : Number(process.env.ALIVE);
+if (ALIVE !== null && !(Number.isInteger(ALIVE) && ALIVE >= 1)) {
+  throw new Error(`ALIVE=${process.env.ALIVE} 非法：必须是 ≥1 的整数`);
+}
+// 2026-12-24（D4 分档标定）：`TIERS=<低档上限难度>:<低档同屏上限>[:<高档同屏上限>]` 临时打开分档
+//   （RULES.encounter.aliveByDifficulty），高档缺省 = 天花板 maxAlivePerWave。例：TIERS=0.25:4。
+//   不填 = 分档保持默认关闭。用于「同一局、不同分档」的对照测量。
+const TIERS = (process.env.TIERS === undefined || process.env.TIERS === '') ? null : String(process.env.TIERS).trim();
+const tierCfg = (() => {
+  if (TIERS === null) return null;
+  const parts = TIERS.split(':');
+  const bad = () => { throw new Error(`TIERS=${TIERS} 非法：格式应为 <upTo>:<低档上限>[:<高档上限>]`); };
+  if (parts.length < 2 || parts.length > 3) bad();
+  const upTo = Number(parts[0]), low = Number(parts[1]);
+  const high = parts.length === 3 ? Number(parts[2]) : null;
+  if (!(upTo > 0 && upTo < 1) || !(Number.isInteger(low) && low >= 1) || (high !== null && !(Number.isInteger(high) && high >= low))) bad();
+  return { upTo, low, high };
+})();
 // 2026-11-19（M3-J 校准）：`KIND` 把「单类型试玩入口」接到测量链上。
 //   `KIND` 为空 ⇒ 裸 URL，与改前逐字节一致（默认关闭态零行为变更）。
 //   填 `defend` / `capture` / `breakthrough` ⇒ 走 `?nodeKinds=all&forceKind=<kind>`
@@ -128,6 +157,37 @@ async function ensureServer() {
     //   本脚本在 reload 之后还要等 1.2s 并显式等 loadStartBtn，因此 `domcontentloaded` 足够：
     //   localStorage 是同步写入的，页面内联脚本在解析阶段就已读到存档。
     await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    // 2026-12-24（D4 分档标定）：ALIVE 覆盖必须在首波生成之前生效；写完立刻读回自证，写不进去就失败退出。
+    if (ALIVE !== null) {
+      const applied = await page.evaluate((a) => {
+        try { RULES.encounter.standardScale.maxAlivePerWave = a; return RULES.encounter.standardScale.maxAlivePerWave; }
+        catch (e) { return 'error: ' + (e && e.message); }
+      }, ALIVE);
+      if (applied !== ALIVE) throw new Error(`ALIVE 覆盖未生效（读回 ${applied}）`);
+      console.log(`同屏上限覆盖：maxAlivePerWave → ${applied}`);
+    }
+    // 2026-12-24（D4 分档标定）：TIERS 覆盖同样要在首波生成之前生效，写完读回自证。
+    if (tierCfg !== null) {
+      const applied = await page.evaluate((c) => {
+        try {
+          const ceil = RULES.encounter.standardScale.maxAlivePerWave;
+          RULES.encounter.aliveByDifficulty = {
+            enabled: true,
+            tiers: [{ upTo: c.upTo, cap: Math.min(c.low, ceil) }, { cap: c.high === null ? ceil : Math.min(c.high, ceil) }],
+          };
+          return JSON.stringify(RULES.encounter.aliveByDifficulty);
+        }
+        catch (e) { return 'error: ' + (e && e.message); }
+      }, tierCfg);
+      // 读回自证是严格全等：只查 enabled 曾放过一份坏配置（低档 null / 高档被写成低档值）。
+      const want = JSON.stringify({
+        enabled: true,
+        tiers: [{ upTo: tierCfg.upTo, cap: Math.min(tierCfg.low, 8) },
+                { cap: tierCfg.high === null ? 8 : Math.min(tierCfg.high, 8) }],
+      });
+      if (applied !== want) throw new Error(`TIERS 覆盖未按预期生效（读回 ${applied}，期望 ${want}）`);
+      console.log(`分档覆盖：aliveByDifficulty → ${applied}`);
+    }
     await wait(1200);
     await page.evaluate(() => { const b = document.querySelector('.enter-btn'); if (b) b.click(); });
     // 2026-11-19（M3-J 校准）：固定种子。必须插在「开始出击」之前——
@@ -213,9 +273,95 @@ async function ensureServer() {
     await page.evaluate((probeCfg) => {
       const T = window.__TEST__;
       const PLAN = probeCfg.plan, HEAL = probeCfg.heal, FIRE = probeCfg.fire;
+      const RUN = probeCfg.nodes > 1;      // 连续节点模式（NODES ≥ 2）
       window.__PLAN = PLAN;
       window.__LOG = [];
       window.__DONE = null;
+      window.__RUN = { target: probeCfg.nodes, nodes: [] };
+      window.__CUR = null;
+      window.__CARDS_N = 0;
+      /** 连续节点模式收尾：记录结局并停掉两个 interval（幂等）。 */
+      const finishRun = (outcome) => {
+        if (window.__DONE) return;
+        window.__DONE = {
+          outcome, run: true, cards: window.__CARDS_N || 0,
+          elapsed: (performance.now() - (window.__T0 || 0)) / 1000,
+          nodes: window.__RUN.nodes,
+        };
+        clearInterval(window.__logId); clearInterval(window.__fireId);
+      };
+      /**
+       * 连续节点模式每 0.5s 推进一次：按节点记账（清场用时 / 同屏峰值 / 帧耗时），
+       * 离开战斗后驱动结算与选卡界面进入下一节点；打满目标节点数、节点失败或阵亡超时即结束。
+       */
+      const runTick = (T2, enc, p, es, playerDead) => {
+        const st = T2.flowState();
+        const nowMs = performance.now();
+        const cur = window.__CUR;
+        if (st === 'battle') {
+          // SKIP=1：非导演战斗节点（正式局里只有 Boss 节点）探针打不过去 ⇒ 经测试钩子跳到下一节点，不计入目标。
+          if ((!cur || cur.closed) && probeCfg.skip && !(T2.currentNodeEncounter && T2.currentNodeEncounter())
+              && typeof T2.jumpToNode === 'function') {
+            const idx0 = T2.currentNodeIndex ? T2.currentNodeIndex() : -1;
+            try {
+              T2.jumpToNode(idx0 + 1);
+              window.__RUN.nodes.push({ idx: idx0, skipped: true, encounter: false, diff: null });
+              return;
+            } catch (e) { /* 下一节点不存在等 ⇒ 按普通节点记账 */ }
+          }
+          if (!cur || cur.closed) {
+            const idx = T2.currentNodeIndex ? T2.currentNodeIndex() : -1;
+            window.__CUR = {
+              idx, encounter: !!(T2.currentNodeEncounter && T2.currentNodeEncounter()),
+              diff: (typeof difficultyForIndex === 'function') ? difficultyForIndex(idx, 0) : null,
+              start: nowMs, victoryAt: null, closed: false, deadSince: null,
+              shots0: window.__SHOTS || 0, heal0: window.__HEAL_N || 0, kills: 0,
+              peakWave: 0, peakAll: 0, perfSum: 0, perfN: 0,
+            };
+            window.__EXIT_T = 0;
+            return;
+          }
+          if (enc) cur.kills = enc.kills;
+          cur.peakWave = Math.max(cur.peakWave, es.filter(e => e.waveSpawn).length);
+          cur.peakAll = Math.max(cur.peakAll, es.length);
+          const pf = T2.perf ? T2.perf() : null;
+          if (pf && pf.frames) { cur.perfSum += (pf.update.mean || 0) + (pf.draw.mean || 0); cur.perfN++; }
+          if (enc && (enc.phase === 'victory' || enc.outcome === 'victory') && cur.victoryAt === null) cur.victoryAt = nowMs;
+          if (playerDead) {
+            cur.deadSince = cur.deadSince || nowMs;
+            if (nowMs - cur.deadSince > 20000) finishRun('player-dead');   // 阵亡后 20s 仍未复活 ⇒ 结束
+          } else cur.deadSince = null;
+          return;
+        }
+        if (cur && !cur.closed) {
+          cur.closed = true;
+          cur.leftTo = st;   // 离开战斗后进入的流程态（结算 / 选卡 / 其它），用于判读非正常离场
+          // 波次导演节点以「phase=victory」为准；非导演节点（补给点等）没有导演实例，以「离开战斗进入结算」为准。
+          cur.outcome = (cur.victoryAt !== null || st === 'settlement') ? 'victory' : 'left-battle';
+          cur.end = cur.victoryAt !== null ? cur.victoryAt : nowMs;
+          if (!cur.encounter) cur.kills = null;   // 非导演节点没有导演击杀计数，留空而不是报 0
+          cur.shots = (window.__SHOTS || 0) - cur.shots0;
+          cur.heals = (window.__HEAL_N || 0) - cur.heal0;
+          window.__RUN.nodes.push(cur);
+        }
+        const measured = window.__RUN.nodes.filter(x => !x.skipped).length;
+        if (measured >= window.__RUN.target) { finishRun('run-complete'); return; }
+        if (cur && cur.outcome !== 'victory') { finishRun('node-' + cur.outcome); return; }
+        if (st === 'settlement') {
+          const b = document.getElementById('settleNextBtn');
+          if (b && b.style.display !== 'none' && !b.disabled) b.click();
+        } else if (st === 'reward') {
+          // 普通节点 5 选 2：每拍点一张未选中的卡；选不出更多或已选满时点确认。
+          const cards = Array.from(document.querySelectorAll('#cardRow .card'));
+          const unselected = cards.find(c => !c.classList.contains('selected'));
+          const btn = document.getElementById('rewardConfirmBtn');
+          if (unselected && cards.filter(c => c.classList.contains('selected')).length < 2) unselected.click();
+          else if (btn && !btn.disabled) {
+            btn.click();
+            window.__CARDS_N = (window.__CARDS_N || 0) + cards.filter(c => c.classList.contains('selected')).length;
+          }
+        } else if (st === 'gameover' || st === 'home') finishRun('gameover');
+      };
       // 2026-12-24：捕获相机引用。页面内联脚本整体包在 IIFE 里（`tank_battle.html:779` 的
       //   `(() => {`），`const cam` **不是全局**——页面内 `typeof cam === 'undefined'`（实测）。
       //   2026-11-19 的「派发 mousemove 让生产瞄准链自己算」因此每 100ms 抛一次 ReferenceError，
@@ -309,6 +455,33 @@ async function ensureServer() {
               if (Number.isFinite(ex)) { moveGoal = { x: ex, y: p.y }; stopNear = 60; }
             }
           }
+          // 卡住自愈（2026-12-24）：探针没有寻路，清场后开出口、或等玩家推进时开向下一道防线，都可能被
+          //   防御点护墙 / 掩体挡住（实测 10 局里 4 局停住，页面日志连续「炮管贯穿建筑」）。
+          //   探针只会「转向 + 前进」，车头顶进建筑后光换目标点出不来 ⇒ 判定卡住时先倒车 1.5s，
+          //   再换一个纵向偏移绕行，偏移幅度逐次加大（160 → 640px），方向交替。
+          const stuckDodge = (tag, p) => {
+            const key = '__DODGE_' + tag;
+            const nowMs = performance.now();
+            const s = window[key] || (window[key] = { t: nowMs, x: p.x, amp: 0, dir: 1, revUntil: 0 });
+            if (nowMs - s.t > 5000) {
+              if (Math.abs(p.x - s.x) < 24) { s.amp = Math.min(640, s.amp + 160); s.dir = -s.dir; s.revUntil = nowMs + 1500; }
+              else s.amp = 0;
+              s.t = nowMs; s.x = p.x;
+            }
+            return { off: s.amp * s.dir, reversing: nowMs < s.revUntil };
+          };
+          // 连续节点模式：本节点已清场 ⇒ 开向出口。出口在推进轴末端，页面要求玩家自己开到才结算。
+          if (RUN) {
+            const encW = T.encounter ? T.encounter() : null;
+            const won = !!(encW && (encW.phase === 'victory' || encW.outcome === 'victory'));
+            const exW = won && T.nodeExitX ? T.nodeExitX() : null;
+            if (Number.isFinite(exW)) {
+              const dg = stuckDodge('exit', p);
+              moveGoal = { x: exW + 80, y: p.y + dg.off };
+              stopNear = 10;
+              window.__REVERSING = dg.reversing;
+            }
+          }
           // 回退：无类型专用目标 → 最近敌人；无敌人 → 下一道防线锚点（2026-10-30 lineHold 修正）。
           if (!moveGoal) {
             if (aimTarget) { moveGoal = aimTarget; stopNear = 600; }
@@ -321,13 +494,27 @@ async function ensureServer() {
                 // 取该防线 y 最接近玩家的点位作为推进目标
                 let sp = spots[0];
                 for (const q of spots) if (Math.abs(q.y - p.y) < Math.abs(sp.y - p.y)) sp = q;
-                moveGoal = { x: sp.x, y: sp.y };
-                stopNear = 120;
+                const dg = RUN ? stuckDodge('line' + gi, p) : null;
+                moveGoal = { x: sp.x, y: sp.y + (dg ? dg.off : 0) };
+                stopNear = RUN ? 40 : 120;
+                window.__REVERSING = !!(dg && dg.reversing);
               }
             }
           }
           const goal = aimTarget || moveGoal;   // 准星永远优先瞄敌人（要还手）
-          if (!goal) return;
+          if (!goal) { setKey('s', false); return; }   // 无目标时松开倒挡，避免脱困状态残留
+          // 交战卡住自愈（2026-12-24）：最后一个敌人躲在建筑后、距离又在 600px 停车线以内时，探针会
+          //   原地朝建筑开火到超时（实测页面日志连续「炮弹被掩体截停」）。敌血 15s 没有下降就贴上去打。
+          if (aimTarget && moveGoal === aimTarget) {
+            const hpNow = es.reduce((a, e) => a + Math.max(0, e.hp || 0), 0);
+            if (window.__HP_LAST !== hpNow) { window.__HP_LAST = hpNow; window.__HP_T = performance.now(); }
+            if (performance.now() - (window.__HP_T || 0) > 15000) {
+              const dgF = stuckDodge('fight' + es.length, p);
+              moveGoal = { x: aimTarget.x, y: aimTarget.y + dgF.off };
+              stopNear = 60;
+              window.__REVERSING = dgF.reversing;
+            }
+          }
           // 2026-11-19（M3-J 校准）：**必须发 mousemove，不能直接写 p.turretAngle**。
           //   主循环每帧用 `mouseWorld` 重算 desired 角并覆盖 turretAngle（tank_battle.html:7287
           //   `let desired = Math.atan2(mouseWorld.y-player.y, mouseWorld.x-player.x)`），而
@@ -372,7 +559,12 @@ async function ensureServer() {
           setKey('a', diff < -0.15);
           const dMove = Math.hypot(moveGoal.x - p.x, moveGoal.y - p.y);
           const wantAdvance = dMove > stopNear;
-          setKey('w', wantAdvance && Math.abs(diff) < 1.2);
+          // 脱困倒车期间松油门、挂倒挡（只在连续节点模式的卡住自愈里置位）
+          const reversing = window.__REVERSING === true;
+          window.__REVERSING = false;
+          setKey('w', !reversing && wantAdvance && Math.abs(diff) < 1.2);
+          setKey('s', reversing);
+          if (reversing) { setKey('d', false); setKey('a', false); }
           // battle 页无 __TEST__.fire —— 用左键事件驱动 mouseFireHeld（update 内每帧 tryFirePrimary）。
           //   mousedown→mousedown 按住 100ms 再 up：装填门控在 tryFirePrimary 内部，重复按下无害。
           // 2026-11-19（M3-J 校准）：`FIRE=0` 时不派发任何鼠标事件 —— 用于归因
@@ -526,7 +718,9 @@ async function ensureServer() {
           }
           const playerDead = p && p.hp <= 0;
           const encDone = enc && (enc.phase === 'victory' || enc.phase === 'defeat');
-          if ((encDone || playerDead) && !window.__DONE) {
+          if (RUN) {
+            runTick(T2, enc, p, es, playerDead);
+          } else if ((encDone || playerDead) && !window.__DONE) {
             window.__DONE = {
               outcome: playerDead ? 'player-dead' : enc.phase,
               // 2026-10-31：结局行也用单调时钟（enc 为 null 时旧口径会写 0，结局显示「0分0秒」）
@@ -539,7 +733,7 @@ async function ensureServer() {
           }
         } catch (e) { /* 记录失败不影响主循环 */ }
       }, 500);
-    }, { plan: PLAN, heal: HEAL, fire: FIRE });
+    }, { plan: PLAN, heal: HEAL, fire: FIRE, nodes: NODES, skip: SKIP });
 
     const deadline = Date.now() + CAP_S * 1000;
     let done = null;
@@ -611,12 +805,15 @@ async function ensureServer() {
           console.log(`  判读：⚠ 开了 ${shots} 炮但敌血纹丝不动 ⇒ 炮弹没打到敌人`
             + `（炮塔未指向目标 / 炮弹被 intact 护墙环挡在环外），不是伤害数值问题。`);
         } else if (minHp < firstHp) {
+          const clearedAny = !!(done && (done.outcome === 'victory'
+            || (done.run && done.nodes.some(n => n.outcome === 'victory'))));
           console.log(`  判读：敌血下降 ${firstHp - minHp} ⇒ 玩家火力有效`
-            + (done && done.outcome === 'victory' ? '，节点已清场。' : `；当前击杀峰值 ${maxKills}，尚未清场。`));
+            + (clearedAny ? '，至少一个节点已清场。' : `；当前击杀峰值 ${maxKills}，尚未清场。`));
         }
       }
     }
 
+    if (NODES === 1) {   // 连续节点模式的汇总见本块之后的 else 分支
     // 时长分解（按 phase 累计）
     {
       const segs = [];
@@ -810,6 +1007,67 @@ async function ensureServer() {
         const tail = log.slice(-5);
         for (const r of tail) console.log(`  t=${r.t} ${r.phase} flow=${r.flow} W${r.wave + 1} 敌${r.enemies} hp=${r.hp}`);
         if (!process.exitCode) process.exitCode = 1;   // 探针自证失败（2）优先，不被「卡住」覆盖
+      }
+    }
+    } else {
+      // ---- 连续节点模式汇总（2026-12-24，D4 分档标定）：每个节点一行 ----
+      // 未打满目标（done=null）时节点账本仍在页面里，必须回读，否则已完成节点的行会丢。
+      const runNodes = await page.evaluate(() => {
+        const d = window.__DONE, r = window.__RUN;
+        const fromDone = (d && d.run && Array.isArray(d.nodes)) ? d.nodes : null;
+        return (fromDone || (r && Array.isArray(r.nodes) ? r.nodes : [])).map(n => Object.assign({}, n));
+      });
+      const curNode = await page.evaluate(() => (window.__CUR && !window.__CUR.closed) ? window.__CUR : null);
+      console.log(`\n--- 连续节点汇总（目标 ${NODES} 个 · 同屏上限 ${ALIVE === null ? '默认' : ALIVE}`
+        + ` · 分档 ${tierCfg === null ? '默认关闭' : TIERS}${SKIP ? ' · 跳过非导演节点' : ''}）---`);
+      console.log('  节点  难度   导演  清场用时   击杀  开火  回血  波次同屏峰值  敌方总数峰值  帧耗时均值');
+      const rowOf = (n, tag) => console.log('  '
+        + String(n.idx).padStart(3) + '  '
+        + (n.skipped ? '  —   跳过' : (n.diff === null ? '  n/a' : (Math.round(n.diff * 100) + '%').padStart(4)) + '  '
+          + (n.encounter ? '是' : '否').padStart(3) + '  '
+          + (((n.victoryAt !== null ? n.victoryAt : n.end) - n.start) / 1000).toFixed(1).padStart(8) + 's  '
+          + String(n.kills === null ? '-' : n.kills).padStart(4) + '  '
+          + String(n.shots === undefined ? '-' : n.shots).padStart(4) + '  '
+          + String(n.heals === undefined ? '-' : n.heals).padStart(4) + '  '
+          + String(n.peakWave).padStart(10) + '  '
+          + String(n.peakAll).padStart(10) + '  '
+          + (n.perfN ? (n.perfSum / n.perfN).toFixed(1) : 'n/a').padStart(8) + 'ms  ' + tag));
+      for (const n of runNodes) rowOf(n, n.outcome + ((n.leftTo && n.leftTo !== 'settlement') ? `→${n.leftTo}` : ''));
+      if (curNode) {
+        rowOf(curNode, '未完成');
+        // 卡住诊断（2026-12-24）：未完成节点打印「敌血首次归零」与「最后一次采样」两帧的现场，
+        //   用来区分「敌人没清掉」和「清掉了但离不开战斗」（出口未解锁 / 推进卡住 / 阵亡未复活）。
+        //   「敌血归零」取从末尾往前数第一段连续为 0 的起点（最后一个活敌消失的时刻）。
+        let zeroFrom = log.length;
+        while (zeroFrom > 0 && log[zeroFrom - 1].enemyHpSum === 0) zeroFrom--;
+        const firstClear = zeroFrom < log.length ? log[zeroFrom] : null;
+        const last = log[log.length - 1];
+        const show = (s, tag) => {
+          if (!s) return;
+          console.log(`    [卡住诊断·${tag}] t=${s.t}s phase=${s.phase} wave=${s.wave}/${s.waveCount} flow=${s.flow}`
+            + ` 敌=${s.enemies} 敌血=${s.enemyHpSum} 击杀=${s.kills} 玩家hp=${s.hp}/${s.maxHp}`);
+        };
+        show(firstClear, '最后一个活敌消失');
+        show(last, '最后一次采样');
+        const pos = await page.evaluate(() => {
+          const T = window.__TEST__, p = T.player();
+          return { px: p ? Math.round(p.x) : null, py: p ? Math.round(p.y) : null, exitX: T.nodeExitX(), hp: p ? Math.round(p.hp) : null,
+            // 各道防线的 x（每组点位的均值），用来判断玩家离「触发下一波」还差多远
+            lineXs: T.encounterWaveGroups ? T.encounterWaveGroups().map(g => Math.round(g.reduce((a, q) => a + q.x, 0) / Math.max(1, g.length))) : [] };
+        });
+        const tailLogs = await page.evaluate(() => {
+          const T = window.__TEST__;
+          return T.logs ? T.logs().slice(-8) : [];
+        });
+        console.log(`    [卡住诊断·位置] 玩家 x=${pos.px} y=${pos.py} hp=${pos.hp} · 出口 x=${pos.exitX} · 各防线 x=${JSON.stringify(pos.lineXs)}`);
+        for (const line of tailLogs) console.log(`      日志｜${String(line).slice(0, 200)}`);
+      }
+      if (done) {
+        const totalSec = Math.round(done.elapsed);
+        console.log(`\n结局: ${done.outcome} · 用时 ${Math.floor(totalSec / 60)}分${totalSec % 60}秒 · 完成 ${runNodes.length}/${NODES} 个节点 · 选卡 ${done.cards} 张`);
+      } else {
+        console.log(`\n${CAP_S}s 内未结束（可能卡在推进或界面；见上方未完成节点）`);
+        if (!process.exitCode) process.exitCode = 1;
       }
     }
   } catch (err) {

@@ -3806,10 +3806,8 @@ function battleSpawnWaveUnits(waveIdx, units, lineX){
   //   首批 = 计划表前 maxAlivePerWave 辆；余量进 battleEncReserve（由 updateWaveReserve 在击杀后
   //   于**摄像机视口外**补投）。这样：① 同屏实体数受控（性能）；② 不瞬间齐队齐射（难度和缓）；
   //   ③ 本波总配额不变 ⇒ 波清判定只需把「队列长度」计进 enemyAlive（见 battleEncounterCtx）。
-  const aliveCapRaw = (RULES.encounter && RULES.encounter.standardScale
-    && Number.isFinite(RULES.encounter.standardScale.maxAlivePerWave))
-    ? RULES.encounter.standardScale.maxAlivePerWave : 4;
-  const aliveCap = Math.max(1, Math.floor(aliveCapRaw));
+  // 2026-12-24 D4：同屏活体上限按难度分档——判定统一走 aliveCapForDifficulty（分档关闭时恒等于 maxAlivePerWave）。
+  const aliveCap = waveAliveCapFor(currentNode ? currentNode.difficulty : NaN);
   const plan = [];   // 全波计划：{ x, y, hull, cls, k(波内序号) }
   let slotSeq = 0;
   let slot = 0;
@@ -3992,6 +3990,14 @@ function battleSpawnWaveUnits(waveIdx, units, lineX){
   return out;
 }
 // ---------- 2026-10-31 D1b：待投送队列补投（用户机制设计） ----------
+/** D4 同屏活体上限的唯一页面入口：首批投送与补投共用，保证同一节点难度只有一个档位。 */
+function waveAliveCapFor(difficulty){
+  if(typeof aliveCapForDifficulty === 'function') return aliveCapForDifficulty(difficulty, RULES.encounter);
+  // 降级：分档判定不可用时直接取天花板（与分档关闭时的返回值一致）
+  const sc = RULES.encounter && RULES.encounter.standardScale;
+  const v = sc ? Number(sc.maxAlivePerWave) : NaN;
+  return Math.max(1, Number.isFinite(v) ? Math.floor(v) : 4);
+}
 // 语义：本波超 `maxAlivePerWave` 的单位已在 spawn 时规划好完整落位（battleEncReserve），
 //   等场上波次敌人降到活体上限以下时，**逐辆**投送（0.25s 节流），且落位必须满足：
 //   ① 在**摄像机视口外**（用户明确要求：补充不能在玩家眼前凭空出现）；
@@ -4134,10 +4140,9 @@ function updateWaveReserve(dt){
   if(!Array.isArray(battleEncReserve) || battleEncReserve.length === 0) return;
   if(!currentNode || !player || player.hp <= 0) return;
   if(battleEncReserveCd > 0){ battleEncReserveCd = Math.max(0, battleEncReserveCd - dt); return; }
-  const capRaw = (RULES.encounter && RULES.encounter.standardScale
-    && Number.isFinite(RULES.encounter.standardScale.maxAlivePerWave))
-    ? RULES.encounter.standardScale.maxAlivePerWave : 4;
-  const aliveCap = Math.max(1, Math.floor(capRaw));
+  // 2026-12-24 D4：补投与首批投送必须用同一个上限（同一个节点难度 ⇒ 同一个档位），否则会出现
+  //   「首批按低档、补投按天花板」的口径分裂。
+  const aliveCap = waveAliveCapFor(currentNode.difficulty);
   const livingWave = entities.filter(e => e.team === 'enemy' && e.hp > 0 && e.waveSpawn).length;
   if(livingWave >= aliveCap) return;                 // 场上还满编：不补
   const unit = battleEncReserve[0];
@@ -10591,6 +10596,19 @@ function nextRunSeed(){
       if(flow.state !== 'map') throw new Error('__TEST__.skipToNode: 仅 map 态可用（当前 ' + flow.state + '）');
       if(!run || !run.nodes[n]) throw new Error('__TEST__.skipToNode: 节点不存在 index=' + n);
       transition(flow, 'battle', { nodeIndex: n });   // 走白名单转移（watcher → enterBattle），不绕过状态机
+      return n;
+    },
+    // 2026-12-24（D4 分档标定）：校准探针用——从战斗/结算/选卡态经白名单转移到 map 再进入指定节点。
+    //   不结算、不发奖励、不改存档进度，仅用于「跳过打不过去的节点，直接量后段高难度节点」。
+    //   带卡的口径因此偏保守（玩家只有此前节点拿到的卡）。
+    jumpToNode(n){
+      const st = flow.state;
+      if(st !== 'map' && st !== 'battle' && st !== 'settlement' && st !== 'reward'){
+        throw new Error('__TEST__.jumpToNode: 当前流程态不允许（' + st + '）');
+      }
+      if(!run || !run.nodes[n]) throw new Error('__TEST__.jumpToNode: 节点不存在 index=' + n);
+      if(st !== 'map') transition(flow, 'map');
+      transition(flow, 'battle', { nodeIndex: n });
       return n;
     },
     setTimeScale(s){

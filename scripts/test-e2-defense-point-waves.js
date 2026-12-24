@@ -128,6 +128,8 @@ function runPlacement(node, enc, lineXCase) {
     covers: [],
     player: { x: 300, y: node.h / 2 },
     garrisonAssignVanguards: ENC.garrisonAssignVanguards,
+    // D4：落位块经页面统一入口取同屏上限；这里注入页面同款入口（原文定义，见文末静态断言）
+    waveAliveCapFor: (d) => ENC.aliveCapForDifficulty(d, RULES),
     __EXPORT__: (p) => { captured.plan = p; },
     Number, Math, Array, JSON, console,
   };
@@ -284,6 +286,27 @@ try {
   RULES.nodeMap.defensePoints.enabled = DEFAULT_DP_ENABLED;
 }
 ok(RULES.nodeMap.defensePoints.enabled === DEFAULT_DP_ENABLED, 'RULES 已还原进程默认值（不污染后续断言）');
+
+// ================= D4：同屏活体上限的页面消费点必须统一走分档判定（2026-12-24） =================
+//   首批投送与击杀后补投两处若各读各的，会出现「首批按低档、补投按天花板」的口径分裂。
+//   只看非注释行；天花板的直接读取只允许出现在页面统一入口 waveAliveCapFor 的降级分支里（模块缺失时的回退）。
+{
+  const codeLines = HTML.split('\n').filter(l => !/^\s*(\/\/|\/\*|\*)/.test(l));
+  const code = codeLines.join('\n');
+  const viaEntry = (code.match(/waveAliveCapFor\(/g) || []).length;
+  ok(viaEntry >= 3, `页面两处消费点都经统一入口 waveAliveCapFor（2 处调用 + 1 处定义；实到 ${viaEntry}）`);
+  const uses = (code.match(/aliveCapForDifficulty\(/g) || []).length;
+  ok(uses >= 1, `统一入口内部调用 aliveCapForDifficulty（实到 ${uses}）`);
+  const isRead = l => /maxAlivePerWave/.test(l);
+  const directReads = codeLines.filter(isRead);
+  ok(directReads.length === 1 && directReads[0].indexOf('sc.maxAlivePerWave') >= 0,
+    `负向：天花板直读只存在于统一入口的降级分支（应恰 1 行；实到 ${directReads.length}）`,
+    directReads.join(' | '));
+  const defIdx = codeLines.findIndex(l => /function waveAliveCapFor\(/.test(l));
+  const readIdx = codeLines.findIndex(isRead);
+  ok(defIdx >= 0 && readIdx > defIdx && readIdx - defIdx <= 6,
+    '负向：天花板直读位于 waveAliveCapFor 函数体内（不是游离在外的第二口径）');
+}
 
 console.log(`\n=== 汇总：${pass} 通过 / ${fail} 失败 ===`);
 process.exit(fail === 0 ? 0 : 1);

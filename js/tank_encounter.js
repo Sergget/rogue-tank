@@ -936,6 +936,35 @@ function garrisonAssignVanguards(units, vanguardCfg, opts) {
   return out;
 }
 
+/**
+ * **同屏活体上限按难度分档**（2026-11-02 用户裁定 D4；纯函数，Node 可测）。
+ *
+ * 口径（键名唯一口径在 `RULES.encounter.aliveByDifficulty` 的注释块）：
+ *   · 天花板 = `standardScale.maxAlivePerWave`：任何档位的 cap 都被钳到 ≤ 天花板（高难度维持 8）；
+ *   · 分档关闭 / tiers 为空 / 难度非有限数 ⇒ 恒返回天花板（零回归：与分档前逐字段一致）；
+ *   · 开启时按 tiers 顺序取第一个 `difficulty ≤ upTo` 的档；都不满足取末档；
+ *   · 返回值恒为 ≥1 的整数（floor 后下钳 1），绝不返回 0 / NaN 让分批投送停摆。
+ *
+ * @param {number} difficulty 节点难度（node.difficulty，0~1.15）
+ * @param {{standardScale?:{maxAlivePerWave?:number}, aliveByDifficulty?:object}} [encRules] RULES.encounter
+ * @returns {number} 该难度下同波同时存活的上限（辆）
+ */
+function aliveCapForDifficulty(difficulty, encRules) {
+  const r = encRules || {};
+  const sc = r.standardScale || {};
+  const base = Math.max(1, Math.floor(encNum(sc.maxAlivePerWave, 4)));
+  const tiers = r.aliveByDifficulty;
+  if (!tiers || tiers.enabled !== true || !Array.isArray(tiers.tiers) || !tiers.tiers.length) return base;
+  const d = encNum(difficulty, NaN);
+  if (!Number.isFinite(d)) return base;
+  let cap = base;
+  for (const tier of tiers.tiers) {
+    const upTo = encNum(tier && tier.upTo, NaN);
+    if (!Number.isFinite(upTo) || d <= upTo) { cap = encNum(tier && tier.cap, base); break; }
+  }
+  return Math.max(1, Math.min(base, Math.floor(cap)));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     createEncounter,
@@ -957,6 +986,8 @@ if (typeof module !== 'undefined' && module.exports) {
     garrisonFallbackDue,
     garrisonFallbackApply,
     garrisonAssignVanguards,
+    // 2026-12-24 D4：同屏活体上限按难度分档的判定入口。纯增补，既有导出一个没删。
+    aliveCapForDifficulty,
   };
 }
 
@@ -968,4 +999,5 @@ if (typeof globalThis !== 'undefined') {
   globalThis.garrisonFallbackDue = garrisonFallbackDue;
   globalThis.garrisonFallbackApply = garrisonFallbackApply;
   globalThis.garrisonAssignVanguards = garrisonAssignVanguards;
+  globalThis.aliveCapForDifficulty = aliveCapForDifficulty;
 }
