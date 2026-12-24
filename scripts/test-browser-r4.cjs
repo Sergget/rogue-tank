@@ -285,14 +285,25 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
     await mouseTo(pe.x, pe.y);
     {
       const s0 = (await shotsNow()).primary;
-      await page.keyboard.down(' ');
-      await waitFor(200); await page.keyboard.up(' ');
-      await waitFor(150);
-      const s1 = (await shotsNow()).primary;
       const t1 = await primaryType();
       // 默认主炮可能是双管（车型配置）——按类型给出对应期望发射数（单管 1 / 双管齐射 2）
       const expect1 = (t1 === 'double_barrel') ? 2 : 1;
-      check(`A1 默认主炮（${t1}）：空格击发 → 发射 ${expect1} 发`, s1 - s0 === expect1, `type=${t1} shots=${s1 - s0}`);
+      // 2026-12-24：抗长帧。原实现固定「按住 200ms + 等 150ms」，在首波落地后的长帧里会被整段吞掉
+      //   （实测无头软件渲染下主循环 650ms 内一帧都没跑：空格 keydown 到达页面，但开火轮询没执行
+      //   ⇒ shots=0）。改为「短按 → 查计数 → 最多 8 次」，**语义不变**（空格击发恰好 expect1 发）：
+      //   单管装填 ≥1.5s，240ms 一次的短按不会连发；双管齐射一次出 2 发，计数一到即停。
+      let fired = 0;
+      for (let i = 0; i < 8 && fired === 0; i++) {
+        await page.keyboard.down(' ');
+        await waitFor(120);
+        await page.keyboard.up(' ');
+        await waitFor(120);
+        fired = (await shotsNow()).primary - s0;
+      }
+      await waitFor(150);
+      const s1 = (await shotsNow()).primary;
+      const rej = await page.evaluate(() => { const p = entities.find(e => e.id === 'player'); return p._lastFireReject || null; });
+      check(`A1 默认主炮（${t1}）：空格击发 → 发射 ${expect1} 发`, s1 - s0 === expect1, `type=${t1} shots=${s1 - s0} reject=${rej}`);
     }
     {
       await page.evaluate(() => window.__TEST__.giveCard('weapon_primary_double_barrel'));

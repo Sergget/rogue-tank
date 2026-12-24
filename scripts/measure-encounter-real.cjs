@@ -15,9 +15,14 @@
 //
 // 用法：
 //   node scripts/measure-encounter-real.cjs              # 默认 CAP 300s，节点 0
-//   CAP=180 NODE=1 node scripts/measure-encounter-real.cjs
+//   CAP=180 SEED=20261119 node scripts/measure-encounter-real.cjs   # NODE>0 不支持（见下方自证段）
 //
-// 输出：采样摘要 + 时长分解（telegraph/wave/breather 占比）+ 结局。无断言不挂链。
+// 输出：采样摘要 + 时长分解（telegraph/wave/breather 占比）+ 结局。
+//
+// 2026-12-24：不再是「无断言」——**测量工具自证**（瞄准钩子零异常 / FIRE 开时玩家开火 > 0 /
+//   炮塔对准率 ≥ 10%）任一不成立即判本次读数作废、退出码 2。起因：2026-11-19 的瞄准修复
+//   （§4.216）用了页面 IIFE 内不可见的裸 `cam`，整段瞄准从未执行过，异常被 `catch` 吞掉、
+//   汇总也不读，11-19 两批的读数因此全部带病。详见 §4.218。
 
 const http = require('http');
 const path = require('path');
@@ -211,6 +216,20 @@ async function ensureServer() {
       window.__PLAN = PLAN;
       window.__LOG = [];
       window.__DONE = null;
+      // 2026-12-24：捕获相机引用。页面内联脚本整体包在 IIFE 里（`tank_battle.html:779` 的
+      //   `(() => {`），`const cam` **不是全局**——页面内 `typeof cam === 'undefined'`（实测）。
+      //   2026-11-19 的「派发 mousemove 让生产瞄准链自己算」因此每 100ms 抛一次 ReferenceError，
+      //   被下面的 `catch` 吞成 `__AIM_ERR`，而汇总从不读它 ⇒ **探针从来没有瞄准过**，
+      //   此前所有依赖「玩家火力」的读数都不可信。
+      //   与 test-browser-r4 同款：用全局 `viewBounds`（`js/tank_camera.js:175`，页面每帧以
+      //   `viewBounds(cam)` 调用）捕获相机引用；装不上钩子直接抛错——测量工具自己坏了就不许产出读数。
+      const origViewBounds = window.viewBounds;
+      if (typeof origViewBounds !== 'function') {
+        throw new Error('viewBounds 不是全局函数：无法捕获相机，探针无法瞄准（读数不可信）');
+      }
+      window.__CAM = null;
+      window.viewBounds = function (c, ...rest) { window.__CAM = c; return origViewBounds.apply(this, [c, ...rest]); };
+      window.__AIM_OK = 0;
       // 2026-10-31：新增单调时钟起点。旧口径用 `enc.elapsed` 当采样时间轴，但玩家阵亡 →
       //   finishNode 把 battleEncounter 置 null ⇒ 之后每个采样的 t 都变 0 ⇒ total=0、
       //   打印出「固定开销 -48.8s」这种不可能的负数（2026-10-31 实测踩到）。
@@ -322,12 +341,20 @@ async function ensureServer() {
               //   sx = (wx - cam.x)·zoom + cam.vw/2，再补上 canvas 在页面内的 left/top。
               //   ⚠ 不要用 rect.width/2 —— cam.vw 是 `canvas.width`（tank_battle.html:936），
               //   若 DPR/样式尺寸不同，用 rect 会把鼠标点打偏，炮塔瞄歪 ⇒ 又变成「打不中」。
+              // 2026-12-24：相机取 `window.__CAM`（viewBounds 钩子捕获），**不是裸 `cam`**——
+              //   后者在页面 IIFE 内不可见，用它会让整段瞄准静默失效（见上方钩子注释）。
               const cv = document.querySelector('canvas');
               const r = cv.getBoundingClientRect();
-              const sx = r.left + (goal.x - cam.x) * cam.zoom + cam.vw / 2;
-              const sy = r.top + (goal.y - cam.y) * cam.zoom + cam.vh / 2;
+              const c = window.__CAM;
+              if (!c) throw new Error('相机未捕获（__CAM 为空）');
+              const sx = r.left + (goal.x - c.x) * c.zoom + c.vw / 2;
+              const sy = r.top + (goal.y - c.y) * c.zoom + c.vh / 2;
               cv.dispatchEvent(new MouseEvent('mousemove', { clientX: sx, clientY: sy, bubbles: true }));
-            } catch (e) { window.__AIM_ERR = (window.__AIM_ERR || 0) + 1; }
+              window.__AIM_OK = (window.__AIM_OK || 0) + 1;
+            } catch (e) {
+              window.__AIM_ERR = (window.__AIM_ERR || 0) + 1;
+              window.__AIM_MSG = window.__AIM_MSG || String(e && e.message);
+            }
           }
           // 推进：敌人躲在防线竖墙后时原地打不到（墙挡弹）——向最近敌推进到 600px 内
           //   （600 > band.max 338 ⇒ 不干扰敌人交战带；600 < 玩家射程 1800 ⇒ 射程内）。
@@ -380,6 +407,19 @@ async function ensureServer() {
             //   若玩家「开了火但打不中」，kills 恒 0 且敌血不降，两者一起才能定性。
             enemyHpSum: es.reduce((a, e) => a + Math.max(0, Math.round(e.hp || 0)), 0),
             minDist: (es.length && p) ? Math.round(Math.min(...es.map(e => Math.hypot(e.x - p.x, e.y - p.y)))) : -1,
+            // 2026-12-24：**炮塔对准误差（弧度）**——「探针真的在瞄准」的直接证据。
+            //   §4.216 的瞄准修复此前是死代码（`cam` 在页面 IIFE 内不可见），而日志里没有任何
+            //   字段能发现「炮塔根本没转」。本字段 + 汇总的对准率让同类回归当场可见。
+            //   -1 = 本帧没有敌人（不计入对准率）。
+            aimErr: (() => {
+              if (!p || !es.length) return -1;
+              let best = null, bd = Infinity;
+              for (const e of es) { const d = Math.hypot(e.x - p.x, e.y - p.y); if (d < bd) { bd = d; best = e; } }
+              let d = Math.atan2(best.y - p.y, best.x - p.x) - (p.turretAngle || 0);
+              while (d > Math.PI) d -= Math.PI * 2;
+              while (d < -Math.PI) d += Math.PI * 2;
+              return Math.round(Math.abs(d) * 1000) / 1000;
+            })(),
             // 2026-11-19（M3-J 校准）：守点血量——defend 节点应看到它下降，其它类型恒 -1/不变。
             guardHp: (() => { try { const g = T2.guardTarget ? T2.guardTarget() : null; return g ? g.hp : -1; } catch (e) { return -1; } })(),
             // 2026-11-19（M3-J 校准）：**「打不出」还是「打不到」的判别字段**。
@@ -521,6 +561,27 @@ async function ensureServer() {
     console.log(`探针档位：PLAN=${PLAN}（${PLAN === 'auto' ? '类型感知推进' : '追最近敌人（旧行为）'}）`
       + ` · HEAL=${HEAL ? '开' : '关'}${HEAL ? `（回血 ${healN} 次）` : ''}`
       + ` · FIRE=${FIRE ? '开' : '关（仅推进不开火，用于归因守点伤害来源）'}`);
+    // 2026-12-24：**测量工具自证**（§4.216 教训 ②：「凡是自动测量，先证明测量工具能看见
+    //   已知为真的事实」）。三条任一不成立 ⇒ 本次读数作废、退出码 2：
+    //   ① 瞄准钩子零异常（`__AIM_ERR === 0`）；② FIRE 开时玩家开火数 > 0；
+    //   ③ 有敌人的采样里炮塔对准率 ≥ 10%（阈值 0.2rad；样本 < 20 条时只打印不判）。
+    const aim = await page.evaluate(() => ({
+      ok: window.__AIM_OK || 0, err: window.__AIM_ERR || 0, msg: window.__AIM_MSG || null,
+    }));
+    const aimSamples = log.map(r => r.aimErr).filter(v => typeof v === 'number' && v >= 0);
+    const aimAligned = aimSamples.filter(v => v < 0.2).length;
+    const aimRate = aimSamples.length ? aimAligned / aimSamples.length : null;
+    console.log(`瞄准自证：派发 ${aim.ok} 次 · 异常 ${aim.err} 次${aim.msg ? '（' + aim.msg + '）' : ''}`
+      + ` · 炮塔对准率 ${aimRate === null ? 'n/a' : Math.round(aimRate * 100) + '%'}`
+      + `（${aimAligned}/${aimSamples.length} 采样，阈值 0.2rad）`);
+    const probeBroken = [];
+    if (aim.err > 0) probeBroken.push(`瞄准钩子异常 ${aim.err} 次`);
+    if (FIRE && shots === 0) probeBroken.push('FIRE=开 但玩家开火 0 次');
+    if (aimSamples.length >= 20 && aimRate < 0.1) probeBroken.push(`炮塔对准率 ${Math.round(aimRate * 100)}% < 10%`);
+    if (probeBroken.length) {
+      console.log(`\n✗ 探针自证失败：${probeBroken.join('；')} ⇒ 本次读数作废（测量工具不可信，不是数值问题）`);
+      process.exitCode = 2;
+    }
     // 敌方开火目标分布（M3-J「目标欲望」的可观测证据）
     {
       const T = shotTargets;
@@ -550,7 +611,8 @@ async function ensureServer() {
           console.log(`  判读：⚠ 开了 ${shots} 炮但敌血纹丝不动 ⇒ 炮弹没打到敌人`
             + `（炮塔未指向目标 / 炮弹被 intact 护墙环挡在环外），不是伤害数值问题。`);
         } else if (minHp < firstHp) {
-          console.log(`  判读：敌血下降 ${firstHp - minHp} ⇒ 玩家火力有效（但 ${maxKills} 杀说明清场能力不足）。`);
+          console.log(`  判读：敌血下降 ${firstHp - minHp} ⇒ 玩家火力有效`
+            + (done && done.outcome === 'victory' ? '，节点已清场。' : `；当前击杀峰值 ${maxKills}，尚未清场。`));
         }
       }
     }
@@ -716,13 +778,14 @@ async function ensureServer() {
         const gh = log.map(r => r.guardHp).filter(v => typeof v === 'number' && v >= 0);
         if (gh.length) console.log(`  defend：守点血量 ${gh[0]} → ${gh[gh.length - 1]}（最低 ${Math.min(...gh)}）`);
       }
-      if (last.kind && last.kind !== kindProbe.kind) {
-        console.log(`  ⚠ 类型在局中变化：入口 ${kindProbe.kind} → 末态 ${last.kind}（读数可能混了两个节点）`);
+      if (last.kind && last.kind !== (kindProbe.kind || 'exterminate')) {
+        console.log(`  ⚠ 类型在局中变化：入口 ${kindProbe.kind || 'exterminate'} → 末态 ${last.kind}（读数可能混了两个节点）`);
       }
     }
 
     if (done) {
-      const m = Math.floor(done.elapsed / 60), sec = Math.round(done.elapsed % 60);
+      const totalSec = Math.round(done.elapsed);
+      const m = Math.floor(totalSec / 60), sec = totalSec % 60;
       console.log(`\n结局: ${done.outcome} · 遭遇 ${m}分${sec}秒（elapsed=${done.elapsed.toFixed(1)}s）`
         + ` · 击杀 ${done.kills} · 波次 ${done.waveIndex + 1}/${done.waveCount}`);
       console.log(`对照口径：MS2 门 ① 带卡牌/商店的真局一场 180~300s。`);
@@ -746,7 +809,7 @@ async function ensureServer() {
         console.log(`\n${CAP_S}s 内无结局（可能卡住；见日志末段 phase/flow）`);
         const tail = log.slice(-5);
         for (const r of tail) console.log(`  t=${r.t} ${r.phase} flow=${r.flow} W${r.wave + 1} 敌${r.enemies} hp=${r.hp}`);
-        process.exitCode = 1;
+        if (!process.exitCode) process.exitCode = 1;   // 探针自证失败（2）优先，不被「卡住」覆盖
       }
     }
   } catch (err) {

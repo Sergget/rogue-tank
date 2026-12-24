@@ -171,7 +171,13 @@ async function ensureServer() {
 
     // ③ 目标死亡 → 击发目标 null（不暗换最近敌人）
     await page.evaluate(tid => { const e = window.__TEST__.entities().find(x => x.id === tid); if (e) e.hp = 0; }, target.id);
-    await wait(400);
+    // 2026-12-24：原固定等 400ms 在长帧下不够——任务状态机由主循环每帧推进（tank_battle.html:7712），
+    //   首波落地后单帧实测可 >650ms（无头软件渲染），状态还没转就被读走。改为条件等待（最多 5s），
+    //   **语义不变**：目标死后任务必须转入 blocked/target-lost；5s 内不转仍判失败（那才是真缺陷）。
+    await page.waitForFunction(
+      () => window.__TEST__.allies().every(a => a.phase === 'blocked' && a.reason === 'target-lost'),
+      null, { timeout: 5000 }
+    ).catch(() => {});
     const afterDeath = await page.evaluate(() => window.__TEST__.allies().map(a => ({
       fire: window.__TEST__.allyFireTarget(a.id), phase: a.phase, reason: a.reason,
     })));
