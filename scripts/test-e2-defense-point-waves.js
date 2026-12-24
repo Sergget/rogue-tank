@@ -3,7 +3,7 @@
 // WHY：npm run check 只证明语法，不证明「契约切对了」。本批把 tank_battle.html 的
 //   波次派生 / lineXs / 落位 / 预警 / 调试传送 / 地形摘要切到双入口
 //   （encDefensePointsEnabled + encAnchorGroupsForNode）：
-//   · false（RULES.nodeMap.defensePoints.enabled，默认）⇒ encounterAnchors 防线分组，
+//   · false（2026-12-24 起为显式回退）⇒ encounterAnchors 防线分组，
 //     页面行为与改前**逐字节一致**（对拍基线 2026-11-01 冻结自改前 tank_battle.html，
 //     vm 原文执行、真 generateRun 节点，与浏览器同构夹具——强度同 test-p2g-wiring / test-defense-points）；
 //   · true ⇒ node.defensePoints（**扁平数组**：每防御点 spotsPerPoint=5 个纵向点位共享
@@ -171,8 +171,12 @@ const FROZEN_DERIVE = /*__FROZEN_DERIVE__*/[
 ];
 const FROZEN_PLACE_SHA = /*__FROZEN_PLACE_SHA__*/'4b94cfcef826d8d82add3adb815eb750003370eb75f261898a0ed5d0cbc1c765';
 
-section('2. false 零回归对拍（enabled 默认 false，页面行为 = 改前逐字节）');
-ok(RULES.nodeMap.defensePoints.enabled === false, '前置：RULES.nodeMap.defensePoints.enabled 默认 false（零回归态）');
+section('2. false 零回归对拍（显式回退，页面行为 = 旧防线基线逐字节）');
+const DEFAULT_DP_ENABLED = RULES.nodeMap.defensePoints.enabled;
+const DEFAULT_GM = RULES.encounter.garrisonMode;
+ok(DEFAULT_DP_ENABLED === true, '前置：RULES.nodeMap.defensePoints.enabled 默认 true（2026-12-24 D3 启用）');
+RULES.nodeMap.defensePoints.enabled = false;   // 显式构造旧路径；默认启用后仍保留回退保护
+RULES.encounter.garrisonMode = false;         // 旧落位基线也冻结于 D2 前，需同时排除前锋前出
 ok(FROZEN_DERIVE.length === 12 && FROZEN_PLACE_SHA.length === 64, '基线冻结值在位（12 节点派生 + 24 案例落位 sha）');
 {
   const freshDerive = [];
@@ -207,6 +211,8 @@ ok(FROZEN_DERIVE.length === 12 && FROZEN_PLACE_SHA.length === 64, '基线冻结�
   ok(freshDerive.every(d => !d.log.join('').includes('防御点')), 'N4 负向：false 模式日志不含「防御点」（文案只切 points 侧）');
   ok(freshPlace.every(p => p.plan.length === 8 && p.plan.every(u => Number.isFinite(u.x) && Number.isFinite(u.y))),
     'false 落位完整性：24 案例每案 8 辆、坐标全有限');
+  RULES.nodeMap.defensePoints.enabled = DEFAULT_DP_ENABLED;
+  RULES.encounter.garrisonMode = DEFAULT_GM;
 }
 
 // ================= ③④⑤⑥ points 模式动态（enabled=true，完事还原） =================
@@ -246,13 +252,24 @@ try {
       const labels = enc && enc.cfg && Array.isArray(enc.cfg.waves) ? enc.cfg.waves.map(w => w.label) : [];
       ok(labels.length === groups.length && labels.every((l, i) => l.includes(`第 ${i + 1} 防御点`)),
         `seed=${seed} n=${node.index}：波 label =「第 N 防御点」`);
-      // 落位：波 0（lineX = 最小点 x）⇒ 命中点 0：|plan.x − (pointX − 160)| ≤ 240
-      //   （heavy 纵深 160；压掩体推离在探针夹具关闭；240 容差涵盖 k×40 推离与钳制）
+      // D2+D3 同批启用后，波 0 的两辆前锋在点 0 基准上再向 +x 前出 aheadOffsetPx；
+      // 守军仍用原基准。容差只覆盖原 k×40 推离与钳制，不把前出量藏进宽容差。
       const plan = runPlacement(node, enc, 'first');
       const px0 = wantXs[0];
-      const nearOwn = plan.every(u => Math.abs(u.x - (px0 - 160)) <= 240);
-      ok(nearOwn, `seed=${seed} n=${node.index}：波 0 落位 x 命中点 0（x=${px0}，纵深 160，±240）`,
-        `实得 [${plan.map(u => Math.round(u.x)).join(',')}]`);
+      const ahead = RULES.encounter.garrisonMode === true ? RULES.encounter.garrisonVanguard.aheadOffsetPx : 0;
+      const expectedX = u => px0 - 160 + (u.garrison === false ? ahead : 0);
+      const vanguardCountOk = RULES.encounter.garrisonMode !== true
+        || plan.filter(u => u.garrison === false).length === Math.min(RULES.encounter.garrisonVanguard.count, plan.length);
+      const nearOwn = vanguardCountOk && plan.every(u => Math.abs(u.x - expectedX(u)) <= 240);
+      ok(nearOwn, `seed=${seed} n=${node.index}：波 0 落位命中点 0；前锋 ${ahead}px 前出、守军不前出`,
+        `实得 [${plan.map(u => `${Math.round(u.x)}:${u.garrison ? '守' : '锋'}`).join(',')}]`);
+      // 前出量的直接对照：上面的 ±240 容差盖住了 260px 前出的大半，单看它分不出「前出失效」。
+      //   这里改比前锋与守军的**相对领先**——前出失效时两者落位同基准，领先只剩 k×40 推离量。
+      const vgXs = plan.filter(u => u.garrison === false).map(u => u.x);
+      const garXs = plan.filter(u => u.garrison !== false).map(u => u.x);
+      const lead = (vgXs.length && garXs.length) ? Math.min(...vgXs) - Math.max(...garXs) : null;
+      const leadOk = ahead <= 0 || lead === null || lead >= ahead - 200;
+      ok(leadOk, `seed=${seed} n=${node.index}：前锋整体领先守军 ${lead === null ? 'n/a' : Math.round(lead)}px（前出失效时只剩推离量，须判红）`);
       // 负向对照：落位距点 0 近于任何其他点（锚点真被切换，不是「随便落在哪都行」）
       const others = wantXs.slice(1);
       const ownDist = Math.max(...plan.map(u => Math.abs(u.x - (px0 - 160))));
@@ -264,9 +281,9 @@ try {
   ok(Math.min(...pointWavesSeen) >= 4 && Math.max(...pointWavesSeen) <= 6,
     `波数落在防御点量级 4~6（实测 ${Math.min(...pointWavesSeen)}~${Math.max(...pointWavesSeen)}）——预算分摊口径不变（nodeBudget=max(waveCount,min(24,waveCount×6))，波均 ≤6、同屏 aliveCap=4 不变）`);
 } finally {
-  RULES.nodeMap.defensePoints.enabled = false;
+  RULES.nodeMap.defensePoints.enabled = DEFAULT_DP_ENABLED;
 }
-ok(RULES.nodeMap.defensePoints.enabled === false, 'RULES 已还原默认 false（零回归态，不污染同批）');
+ok(RULES.nodeMap.defensePoints.enabled === DEFAULT_DP_ENABLED, 'RULES 已还原进程默认值（不污染后续断言）');
 
 console.log(`\n=== 汇总：${pass} 通过 / ${fail} 失败 ===`);
 process.exit(fail === 0 ? 0 : 1);

@@ -39,9 +39,9 @@ function mkFoe(id, x, y) {
 
 // ---------------------------------------------------------------- ⓿ 键契约（v2）
 section('⓿ RULES.encounter 守军三键契约 v2（Lead 2026-11-01 裁定）');
-eq(CFG.garrisonMode, false, '⓿ garrisonMode 默认 false（零回归总门）');
-eq(CFG.garrisonFallbackSeconds, 0,
-  '⓿ garrisonFallbackSeconds 默认 0（关闭态；20s 是标定目标值，待 measure-encounter 后置）');
+eq(CFG.garrisonMode, true, '⓿ garrisonMode 默认 true（2026-12-24 D2 启用）');
+eq(CFG.garrisonFallbackSeconds, 20,
+  '⓿ garrisonFallbackSeconds 默认 20（D5 基线后启用；0 仍是显式关闭对照）');
 ok(CFG.garrisonVanguard && typeof CFG.garrisonVanguard === 'object' && !Array.isArray(CFG.garrisonVanguard),
   '⓿ garrisonVanguard 是对象（非标量 —— 前出距离属数值口径，必须落 RULES）');
 eq(CFG.garrisonVanguard.count, 2, '⓿ garrisonVanguard.count = 2 [PLACEHOLDER]');

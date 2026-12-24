@@ -4,7 +4,7 @@
 //   ① planDefensePoints 纯几何：同 seed 逐字节可复现（两种调用方式 × JSON.stringify 对拍）
 //   ② 不依赖 covers：covers 有/无产出逐字节一致（同 rng 流）；kind 起步恒 'open'
 //   ③ 点数随难度单调（低难度 < 高难度；同难度稳定）
-//   ④ 零回归对拍（硬门）：RULES.nodeMap.defensePoints.enabled=false 时全节点指纹与
+//   ④ 零回归对拍（硬门）：2026-12-24 起默认 enabled=true；本段显式置 false 时全节点指纹与
 //      **编辑前基线**一致（指纹表 2026-11-01 冻结自改动前的 tank_map/tank_nodegen：
 //      makeNode 全产物——covers/enemies/encounterAnchors/defenseLines/roadJunctions/rngState/
 //      playerSpawn/exitX 逐字段入 hash；挂 placeDefenseWalls + roadCoversToSegments 夹具
@@ -118,8 +118,11 @@ section('② 点数随难度单调（对齐现行 4~6 量级；夹具 = 真实 e
 }
 
 // ============ ③ 零回归对拍（硬门：指纹 vs 编辑前基线）============
-section('③ 零回归对拍：enabled=false 全节点指纹与编辑前基线一致');
+section('③ 零回归对拍：显式 enabled=false 时全节点指纹与旧防线基线一致');
+const DEFAULT_DP_ENABLED = RULES.nodeMap.defensePoints.enabled;
 {
+  ok(DEFAULT_DP_ENABLED === true, '③1 RULES.nodeMap.defensePoints.enabled 默认 true（2026-12-24 D3 启用）');
+  RULES.nodeMap.defensePoints.enabled = false;   // 显式构造旧防线路径，不依赖默认值碰巧为 false
   // 2026-11-01 冻结自**改动前**的 tank_map.js / tank_nodegen.js（git HEAD 对拍等价物）。
   // 指纹 = {covers, enemies(x/y/tankId/heightClass/role/elite), encounterAnchors,
   //          defenseLines, roadJunctions, rngState, playerSpawn, exitX} 逐字段 FNV-1a。
@@ -135,7 +138,7 @@ section('③ 零回归对拍：enabled=false 全节点指纹与编辑前基线�
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return ('0000000' + h.toString(16)).slice(-8);
   }
-  ok(RULES.nodeMap.defensePoints.enabled === false, '③1 RULES.nodeMap.defensePoints.enabled 默认 false（零回归态）');
+  ok(RULES.nodeMap.defensePoints.enabled === false, '③1b 已显式切入 false 回退路径（本段不再断言默认值）');
   ok(RULES.nodeMap.defensePoints && RULES.nodeMap.defensePoints.spacingScreens === 0.9,
     '③2 defensePoints 配置块存在且键齐（只加不改）');
   ok(RULES.nodeMap.defenseLine && RULES.nodeMap.defenseLine.enabled === true,
@@ -168,6 +171,7 @@ section('③ 零回归对拍：enabled=false 全节点指纹与编辑前基线�
   }
   ok(checkedN === 16, `③4 对拍规模（${checkedN}/16 节点）`);
   ok(mismatch === 0, `③5 全部指纹一致（漂移 ${mismatch} 处）⇒ enabled=false 行为零差异`);
+  RULES.nodeMap.defensePoints.enabled = DEFAULT_DP_ENABLED;
 }
 
 // ============ ④ enabled=true：回填语义 + 回填率断言（双向）============
@@ -305,7 +309,7 @@ section('⑥ 点驱动工事：{x,y} 点对象与 number 等价；墙列 x 对�
     ok(alignedNodes >= Math.ceil(checkedNodes / 2),
       `⑥e 至少 1/2 节点的墙列对齐点 x（±40px；最差偏差 ${Math.round(worstOff)}px）`);
   } finally {
-    RULES.nodeMap.defensePoints.enabled = false;
+    RULES.nodeMap.defensePoints.enabled = DEFAULT_DP_ENABLED;
   }
 }
 
@@ -344,7 +348,7 @@ section('⑦ 不变量：收尾后墙压路不动点（与项目几何语义同�
     }
     ok(eaOk > 0, `⑦b encounterAnchors 兼容层「组=防御点」成立（${eaOk} 节点）`);
   } finally {
-    RULES.nodeMap.defensePoints.enabled = false;
+    RULES.nodeMap.defensePoints.enabled = DEFAULT_DP_ENABLED;
   }
 }
 

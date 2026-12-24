@@ -27,7 +27,7 @@
 //   · 禁区正则必须**排除注释行**——页面 P2-G 注释里引用了 `camouflageDistanceMultiplier=0.625`
 //     （探针结论原文引用），按「非注释行」逐行判，否则把说明文字误判成改写。
 //   · 夹具 hull 必须按**页面原文**产出（朝向玩家），塞常量 π 会把「幂等重算」误判成「hull 被改」。
-//   · 末尾必须把 RULES.encounter.garrisonMode 还原为 false，不污染同批其他测试。
+//   · 末尾必须把 RULES.encounter.garrisonMode 还原为进程默认值，不污染后续断言。
 //
 // 用法：node scripts/test-p2g-wiring.js
 
@@ -133,11 +133,11 @@ const vg = RULES.encounter.garrisonVanguard;
 const gm = RULES.encounter.garrisonMode;
 const gfs = RULES.encounter.garrisonFallbackSeconds;
 console.log(`  garrisonMode=${gm}  garrisonVanguard=${JSON.stringify(vg)}  garrisonFallbackSeconds=${gfs}`);
-ok(gm === false, 'garrisonMode 默认 false（零回归总门）');
+ok(gm === true, 'garrisonMode 默认 true（2026-12-24 D2 启用；false 回退路径另测）');
 ok(vg && typeof vg === 'object' && !Array.isArray(vg), 'garrisonVanguard 是**对象**（契约 v2）');
 ok(Number.isFinite(vg.count), `garrisonVanguard.count = ${vg && vg.count}`);
 ok(Number.isFinite(vg.aheadOffsetPx), `garrisonVanguard.aheadOffsetPx = ${vg && vg.aheadOffsetPx}`);
-ok(gfs === 0, 'garrisonFallbackSeconds 默认 0 = 关闭（Lead 裁定 v2：20s 是标定目标值）');
+ok(gfs === 20, 'garrisonFallbackSeconds 默认 20（2026-12-24 D2 启用；0 关闭态由负向断言保留）');
 
 // ===========================================================================
 // 3. 守军/前锋分流（真 garrisonAssignVanguards + 真实体装配，逐字段比对）
@@ -202,10 +202,10 @@ foe.hp = foe.stats && foe.stats.maxHp ? foe.stats.maxHp : 100;
 const tracked = ENC.garrisonFallbackTrack(book, foe, { now: U.simNow() });
 ok(tracked === true, '入场登记成功');
 ok(ENC.garrisonFallbackTrack(book, foe, { now: U.simNow() }) === false, '重复登记返回 false（幂等，不推迟计时）');
-// N6 默认 0 秒 = 关闭 ⇒ 即便熬过 60s 也恒 false（零回归核心）
+// N6 显式传 0 秒 = 关闭 ⇒ 即便熬过 60s 也恒 false（默认 20s 的负向对照）
 U.setSimNow(60000);
 ok(ENC.garrisonFallbackDue(foe, { now: U.simNow(), seconds: 0, book }) === false,
-  'N6 负向：seconds=0（当前默认）⇒ 熬过 60s 仍恒 false（兜底关闭，零回归）');
+  'N6 负向：显式 seconds=0 ⇒ 熬过 60s 仍恒 false（默认 20s 的关闭对照）');
 ok(ENC.garrisonFallbackDue(foe, { now: U.simNow(), seconds: 20, book }) === true,
   'seconds=20 ⇒ 熬过 60s 判到期');
 U.setSimNow(5000);
@@ -470,8 +470,8 @@ ok(plan3.every(p => p.garrison === true), '守军模式·末波：**全员守军
 ok(plan3.every(p => p.x === 1500), '守军模式·末波：无一辆前出');
 
 // 还原（不污染同批其他角色/后续测试）
-RULES.encounter.garrisonMode = false;
-ok(RULES.encounter.garrisonMode === false, 'RULES 已还原为默认 false（不污染同批 role-systems 侧）');
+RULES.encounter.garrisonMode = gm;
+ok(RULES.encounter.garrisonMode === gm, `RULES 已还原为进程默认值 ${gm}（不污染后续断言）`);
 
 console.log(`\n=== 汇总：${pass} 通过 / ${fail} 失败 ===`);
 process.exit(fail === 0 ? 0 : 1);

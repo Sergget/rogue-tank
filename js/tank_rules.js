@@ -963,7 +963,7 @@ const RULES = {
     // 消费方：js/tank_map.js planDefensePoints / makeNode；护栏 scripts/test-exit-reachability.js
     // （enabled=true 分支）与 scripts/test-defense-points.js。
     defensePoints: {
-      enabled: false,          // 零回归开关（false = 现行防线路径，全仓行为零差异）
+      enabled: true,           // 2026-12-24 D3 启用（§4.220）；false = 显式回退旧防线路径
       spacingScreens: 0.9,     // 点间距基准（× 视口宽 vw；与 defenseLine 同口径）
       spacingDiff: [1.15, 0.85], // 间距难度系数（难度越高间距越窄 ⇒ 点越密）
       linesMin: 4,             // 防御点数下限（对齐现行 strip 防线 4~6 量级）
@@ -1219,10 +1219,9 @@ const RULES = {
     //   js/tank_encounter.js 是纯逻辑导演，只管节拍与 spawn 提案坐标；「要不要在实体上预写接战
     //   信息（aiEngaged / lastKnownPlayerPos）」属页面实体装配职责，导演一根手指都不碰。
     //   与本块**头注第 971~974 行**「为什么必须有进攻意志」的关系（防回潮，务必一起读）：
-    //   那条注释是 `garrisonMode:false` 的现行口径；置 true 后，它描述的「强制写入」对**守军单位**
-    //   不再适用，只对每波的反冲击前锋保留。
+    //   那条注释描述 `garrisonMode:false` 的回退路径；默认 true 后，「强制写入」只对反冲击前锋保留。
     //
-    // garrisonMode = **零回归开关**（默认 false，false 时不得有任何 gameplay 差异）：
+    // garrisonMode = **语义开关**（2026-12-24 D5 基线后默认 true，§4.220）：
     //   false = 现状（迎击语义）：每个波次敌人 spawn 时强制 aiEngaged=true 并预写 lastKnownPlayerPos。
     //   true  = 守军语义（+反冲击）：波次敌人**不预写**接战信息，靠既有 AI 门控自然点亮战线——
     //           距离 ≤ RULES.ai.triggerDistBase（700，生成时按难度注入，上限 ×triggerDistDiffMultMax=1.6
@@ -1234,11 +1233,10 @@ const RULES = {
     //           aiEngaged=true、恒主动压上（结构上是守军语义的兜底，见下方 garrisonVanguard 注释）。
     //   ⚠ 适用边界（2026-10-31 裁定⑩）：Boss 链与生存模式不走导演波次 spawn（`node.encounter !== true`）
     //     ⇒ 本开关对它们无效；**末波不设反冲击**（其后无防线可出前锋）；**常驻巡逻（patrol）明确不做**。
-    //   ⚠ 未关门项：守军语义的「无限局风险」（静态敌人不激活 + 玩家龟缩 ⇒ 波次永不清空）是否已被上述
-    //     两通道排除，仍在跑前置门实测（PLAN §2.8.3 前置门）；未出结论前**不得置 true**。
-    garrisonMode: false,        // false=现状（spawn 强制 aiEngaged=true + 预写 lastKnownPlayerPos）；
-                                //   true=守军语义 + 每波 garrisonVanguard 辆反冲击前锋仍恒主动压上。
-                                //   （2026-10-31 用户裁定 / PLAN §2.8.3；置 true 前需先过前置门实测）
+    //   ⚠ 软锁护栏：静态守军可能永不激活，前置门已实测纯守军 60s 0/3 激活（§4.189）。
+    //     因此默认开启时必须同时保持 `garrisonFallbackSeconds=20` 与出口解耦；显式回退 false 可恢复旧迎击语义。
+    garrisonMode: true,         // true=守军语义 + 每波 garrisonVanguard 辆反冲击前锋仍恒主动压上（2026-12-24 §4.220）；
+                                //   false=回退旧迎击语义（spawn 强制 aiEngaged=true + 预写 lastKnownPlayerPos）。
     // [PLACEHOLDER] 每波反冲击前锋数量（辆）——待 `measure-encounter --mode=real` 标定，
     //   标定依据写进 `specs/combat/encounter-director.md`（未标定前不得按体感微调）。
     //   rationale（取 2）：① 它是**无限局风险的结构性兜底**——守军全数未被点亮且玩家龟缩时，
@@ -1281,19 +1279,17 @@ const RULES = {
       //     实现侧即便本键被误配成负值，也必须**钳到 0**（拒绝反向），不静默照搬。
       aheadOffsetPx: 260,
     },
-    // [PLACEHOLDER] 守军未激活兜底（秒）——**标定目标值 20s**，待 `measure-encounter --mode=real` 实测后置。
-    //   **默认 0 = 关闭**（契约裁定 v2，Lead，2026-11-01）：这不是随手取的缺省，
-    //   而是 §2.8.3 ③ 的硬要求——「无限局风险未实测排除，不得把 garrisonMode 置 true」。
-    //   ⇒ 兜底计时器本身的缺省态也必须是**零回归的关闭态**：
-    //      · 0  ⇒ 完全信任「距离 ≤ aiTriggerDist 且 LoS」+「受击警觉」两条既有通道，一个字段都不额外写；
+    // 守军未激活兜底（秒）——2026-12-24 D5 基线后随 D2 置 20s（§4.220）。
+    //   0 = 显式关闭（保留作负向断言与回退对照）；默认 true 的守军模式不得同时把本键置 0。
+    //   · 0  ⇒ 只保留「距离 ≤ aiTriggerDist 且 LoS」+「受击警觉」，计时保护消失；
     //      · >0 ⇒ 实体入场后超过该秒数仍未 aiEngaged 时，由页面按 **`alertEntity` 语义**补写
     //             （`aiEngaged=true` + `lastKnownPlayerPos={x,y}` + `alertLevel=3`），作为防软锁的最后一道保险。
     //   为什么键先落在这儿：前置门探针（`tmp/measure-garrison-probe.cjs`，EXIT=0）已实测
     //   「玩家静止 60s ⇒ 0/3 激活」的软锁成立 ⇒ 兜底**必然要开**，但秒数未标定。
-    //   ⇒ 键与判定逻辑先落地（默认关），`measure-encounter` 证明破环后**只改这一个数值**即生效，页面不动结构。
+    //   ⇒ 键与判定逻辑已落地；D5 干净重测完成后只把本键从 0 置为 20，页面结构未改（§4.219/§4.220）。
     //   判定与注入的纯逻辑入口：`garrisonFallbackDue(entity,{now,seconds})` / `garrisonFallbackApply(...)`
     //   （落在 `js/tank_encounter.js`，浏览器走全局、Node 走 require；页面侧不存在时降级为现状语义，不崩）。
-    garrisonFallbackSeconds: 0,
+    garrisonFallbackSeconds: 20,
 
     telegraphSeconds: 2.0,     // spawn 前「来袭预警」时长（秒）。
                                // rationale：够玩家把镜头/炮塔转向告警方位并对位第一发，

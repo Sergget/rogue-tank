@@ -55,7 +55,7 @@ const pointInCoverOne = MAP.pointInCoverOne;   // 已导出 —— 判据同源
 const TANK_R = 20;
 const GRID = 40;
 
-// E1 双分支开关：读 RULES.nodeMap.defensePoints.enabled（默认 false = 现行分支）。
+// E1 双分支开关：读 RULES.nodeMap.defensePoints.enabled（2026-12-24 起默认 true；false 为旧防线回退分支）。
 const DP_ENABLED = !!(RULES.nodeMap && RULES.nodeMap.defensePoints && RULES.nodeMap.defensePoints.enabled === true);
 
 let fails = 0;
