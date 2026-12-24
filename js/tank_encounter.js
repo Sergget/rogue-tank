@@ -937,13 +937,34 @@ function garrisonAssignVanguards(units, vanguardCfg, opts) {
 }
 
 /**
- * **同屏活体上限按难度分档**（2026-11-02 用户裁定 D4；纯函数，Node 可测）。
+ * **按难度分档取上限**（通用纯函数，Node 可测）：同屏活体上限与单节点总敌数上限共用同一套口径。
  *
- * 口径（键名唯一口径在 `RULES.encounter.aliveByDifficulty` 的注释块）：
- *   · 天花板 = `standardScale.maxAlivePerWave`：任何档位的 cap 都被钳到 ≤ 天花板（高难度维持 8）；
- *   · 分档关闭 / tiers 为空 / 难度非有限数 ⇒ 恒返回天花板（零回归：与分档前逐字段一致）；
+ *   · 天花板 = base：任何档位的 cap 都被钳到 ≤ base；
+ *   · 分档关闭 / tiers 为空 / 难度非有限数 ⇒ 恒返回 base（与分档前逐字段一致）；
  *   · 开启时按 tiers 顺序取第一个 `difficulty ≤ upTo` 的档；都不满足取末档；
- *   · 返回值恒为 ≥1 的整数（floor 后下钳 1），绝不返回 0 / NaN 让分批投送停摆。
+ *   · 返回值恒为 ≥1 的整数（floor 后下钳 1），绝不返回 0 / NaN 让投送停摆。
+ *
+ * @param {number} difficulty 节点难度（node.difficulty，0~1.15）
+ * @param {number} base 天花板（该键的现行取值）
+ * @param {{enabled?:boolean, tiers?:Array<{upTo?:number, cap?:number}>}} [tierCfg] 分档配置
+ * @returns {number} 该难度下的上限（整数，1 ≤ 结果 ≤ base）
+ */
+function tierCapFor(difficulty, base, tierCfg) {
+  const b = Math.max(1, Math.floor(encNum(base, 1)));
+  if (!tierCfg || tierCfg.enabled !== true || !Array.isArray(tierCfg.tiers) || !tierCfg.tiers.length) return b;
+  const d = encNum(difficulty, NaN);
+  if (!Number.isFinite(d)) return b;
+  let cap = b;
+  for (const tier of tierCfg.tiers) {
+    const upTo = encNum(tier && tier.upTo, NaN);
+    if (!Number.isFinite(upTo) || d <= upTo) { cap = encNum(tier && tier.cap, b); break; }
+  }
+  return Math.max(1, Math.min(b, Math.floor(cap)));
+}
+
+/**
+ * **同屏活体上限按难度分档**（2026-11-02 用户裁定 D4；纯函数，Node 可测）。
+ * 键名唯一口径在 `RULES.encounter.aliveByDifficulty` 的注释块；天花板 = `standardScale.maxAlivePerWave`。
  *
  * @param {number} difficulty 节点难度（node.difficulty，0~1.15）
  * @param {{standardScale?:{maxAlivePerWave?:number}, aliveByDifficulty?:object}} [encRules] RULES.encounter
@@ -952,17 +973,21 @@ function garrisonAssignVanguards(units, vanguardCfg, opts) {
 function aliveCapForDifficulty(difficulty, encRules) {
   const r = encRules || {};
   const sc = r.standardScale || {};
-  const base = Math.max(1, Math.floor(encNum(sc.maxAlivePerWave, 4)));
-  const tiers = r.aliveByDifficulty;
-  if (!tiers || tiers.enabled !== true || !Array.isArray(tiers.tiers) || !tiers.tiers.length) return base;
-  const d = encNum(difficulty, NaN);
-  if (!Number.isFinite(d)) return base;
-  let cap = base;
-  for (const tier of tiers.tiers) {
-    const upTo = encNum(tier && tier.upTo, NaN);
-    if (!Number.isFinite(upTo) || d <= upTo) { cap = encNum(tier && tier.cap, base); break; }
-  }
-  return Math.max(1, Math.min(base, Math.floor(cap)));
+  return tierCapFor(difficulty, encNum(sc.maxAlivePerWave, 4), r.aliveByDifficulty);
+}
+
+/**
+ * **单节点总敌数上限按难度分档**（2026-12-25 MS3 内容量校准，§4.222；纯函数，Node 可测）。
+ * 天花板 = `standardScale.maxPerNode`；分档键 `standardScale.maxPerNodeByDifficulty`。
+ * 页面波次派生块按整波求和后裁剪到「本节点预算 / 波数」，预算就是本函数的返回值。
+ *
+ * @param {number} difficulty 节点难度（node.difficulty，0~1.15）
+ * @param {{maxPerNode?:number, maxPerNodeByDifficulty?:object}} [standardScale] RULES.encounter.standardScale
+ * @returns {number} 该难度下单节点总敌数上限（辆）
+ */
+function nodeBudgetFor(difficulty, standardScale) {
+  const sc = standardScale || {};
+  return tierCapFor(difficulty, encNum(sc.maxPerNode, 24), sc.maxPerNodeByDifficulty);
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -988,6 +1013,9 @@ if (typeof module !== 'undefined' && module.exports) {
     garrisonAssignVanguards,
     // 2026-12-24 D4：同屏活体上限按难度分档的判定入口。纯增补，既有导出一个没删。
     aliveCapForDifficulty,
+    // 2026-12-25 MS3 内容量校准：单节点总敌数上限按难度分档的判定入口 + 两者共用的分档取值函数。
+    nodeBudgetFor,
+    tierCapFor,
   };
 }
 
@@ -1000,4 +1028,6 @@ if (typeof globalThis !== 'undefined') {
   globalThis.garrisonFallbackApply = garrisonFallbackApply;
   globalThis.garrisonAssignVanguards = garrisonAssignVanguards;
   globalThis.aliveCapForDifficulty = aliveCapForDifficulty;
+  globalThis.nodeBudgetFor = nodeBudgetFor;
+  globalThis.tierCapFor = tierCapFor;
 }

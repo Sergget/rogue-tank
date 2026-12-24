@@ -3310,7 +3310,11 @@ function enterBattle(nodeIndex){
     const diff = node.difficulty || 0;
     const scaleCfg = RULES.encounter.standardScale || {};
     const perCap = Number.isFinite(scaleCfg.maxPerWave) ? scaleCfg.maxPerWave : 6;
-    const nodeCap = Number.isFinite(scaleCfg.maxPerNode) ? scaleCfg.maxPerNode : 24;
+    // 2026-12-25 MS3 内容量校准（§4.222）：节点预算改走 nodeBudgetFor（按难度分档，天花板 = maxPerNode）；
+    //   分档判定不可用时退回直接读天花板，与分档关闭时的返回值一致。
+    const nodeCap = (typeof nodeBudgetFor === 'function')
+      ? nodeBudgetFor(diff, scaleCfg)
+      : (Number.isFinite(scaleCfg.maxPerNode) ? scaleCfg.maxPerNode : 24);
     const protoWaves = RULES.encounter.standardWaves || [];
     // 2026-11-01 E2（PLAN §2.8.5 B 裁定）：波数来源按双入口取「组」——
     //   points 模式（enabled=true）= node.defensePoints 的**防御点数**（x 变化切组；

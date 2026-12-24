@@ -94,16 +94,16 @@ section('① planDefensePoints：同 seed 逐字节可复现 + 不依赖 covers'
   ok(groupXOk, '①g 同防御点 5 个点位 x 相同（bucket 中心 = 点驱动墙 x）');
 }
 
-// ============ ② 点数随难度单调 ============
-section('② 点数随难度单调（对齐现行 4~6 量级；夹具 = 真实 encounter 节点几何 9 屏 strip）');
+// ============ ② 点数与难度的关系 ============
+section('② 点数与难度（2026-12-25 校准后各难度都是 7 点；夹具 = 真实 encounter 节点几何 9 屏 strip）');
 {
   // E2.1：w 5600→14400。真实 encounter 节点 = strip 9 屏（screensX=10 × vw1600 ≈14400，
   //   基线探针实测 node.w=14400/playerSpawn.x=1440）。1.25 屏净空（E2.1）下 3.5 屏合成夹具
   //   span≈3520 放不下 linesMin=4 点（maxBySpan=3）——那是实机不存在的几何，不进判据。
   const w = 14400, h = 1980;
-  const cntAt = (diffNorm) => {
+  const cntAt = (diffNorm, cfgOver) => {
     // 复刻 makeNode 的 diffNorm 插值路径：低/高难度各跑一遍，读 pointCount
-    const cfg = RULES.nodeMap.defensePoints;
+    const cfg = Object.assign({}, RULES.nodeMap.defensePoints, cfgOver || {});
     const dp = planDefensePoints({
       w: w, h: h, playerSpawn: { x: w * 0.10, y: h / 2 }, minPlayerDist: 600,
       diff: diffNorm, diffNorm: diffNorm, viewport: ENV.viewport,
@@ -113,8 +113,13 @@ section('② 点数随难度单调（对齐现行 4~6 量级；夹具 = 真实 e
   };
   const lo = cntAt(0.0), mid = cntAt(0.5), hi = cntAt(1.0);
   ok(lo <= mid && mid <= hi, `②a 点数随难度单调非降（lo=${lo} mid=${mid} hi=${hi}）`);
-  ok(lo < hi, `②b 低难度 < 高难度（严格单调有区分度：${lo} < ${hi}）`);
-  ok(lo >= 4 && hi <= 6, `②c 量级对齐现行防线 4~6（${lo}~${hi}）`);
+  // 2026-12-25 MS3 内容量校准（§4.222）：linesMin=linesMax=7 ⇒ 各难度点数相同，难度差异改由编成与敌人数承担。
+  ok(lo === 7 && mid === 7 && hi === 7, `②b 校准后点数不随难度变化（${lo}/${mid}/${hi}）`);
+  ok(RULES.nodeMap.defensePoints.linesMin === 7 && RULES.nodeMap.defensePoints.linesMax === 7,
+     '②c RULES 现行值：linesMin=linesMax=7（7 波 × 3~5 辆）');
+  // 负向对照：换成旧口径 4~6 时函数仍按难度单调（证明 ②b 是配置取值、不是函数退化成常数）
+  const oLo = cntAt(0.0, { linesMin: 4, linesMax: 6 }), oHi = cntAt(1.0, { linesMin: 4, linesMax: 6 });
+  ok(oLo === 4 && oHi === 6, `②d 负向对照：显式配 4~6 时点数仍随难度变化（${oLo}~${oHi}）`);
 }
 
 // ============ ③ 零回归对拍（硬门：指纹 vs 编辑前基线）============
@@ -378,8 +383,8 @@ section('⑨ E2.1 首点净空：全点 dx ≥ spawnClearanceScreens × vw（正
     }
   }
   ok(aOk, `⑨a 正向：三档难度全点 dx ≥ ${baseCfg.spawnClearanceScreens}×vw=${clearPx}px（±1px 容差）`);
-  ok(loCount >= 4 && hiCount <= 6 && loCount <= hiCount,
-    `⑨b 连带约束：净空抬升后点数量级仍 4~6（低=${loCount} 高=${hiCount}）——不破 4 下限`);
+  ok(loCount === 7 && hiCount === 7,
+    `⑨b 连带约束：净空抬升后点数仍是校准值 7（低=${loCount} 高=${hiCount}）`);
 
   // —— 正向 b：makeNode 实图（3 seed 全 encounter 节点）同判据 ——
   const realCfg = baseCfg.enabled;

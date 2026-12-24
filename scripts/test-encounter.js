@@ -1048,7 +1048,8 @@ section('⑯ 标准模式钳制参数（D1a）');
     if (pi(s0.maxAlivePerWave) && pi(s0.maxPerWave) && !(s0.maxAlivePerWave <= s0.maxPerWave)) {
       bad.push('活体上限大于单波总量');
     }
-    if (!(s0.maxPerNode >= 18 && s0.maxPerNode <= 24)) bad.push('节点钳制越出裁定区间 [18,24]');
+    // 区间上界 24 → 35：2026-12-25 MS3 内容量校准（§4.222）按实测把低难度单节点敌数抬到 27 辆（高难度维持 22 辆）。
+    if (!(s0.maxPerNode >= 18 && s0.maxPerNode <= 35)) bad.push('节点钳制越出区间 [18,35]');
     return bad;
   }
 
@@ -1056,7 +1057,7 @@ section('⑯ 标准模式钳制参数（D1a）');
   ok(pi(sc.maxPerNode), `⑯a maxPerNode 是有限正整数（实到 ${sc.maxPerNode}）`);
   ok(pi(sc.maxAlivePerWave), `⑯a maxAlivePerWave 是有限正整数（实到 ${sc.maxAlivePerWave}）`);
   ok(sc.maxPerWave < sc.maxPerNode, `⑯b 单波封顶严于节点封顶（${sc.maxPerWave} < ${sc.maxPerNode}）`);
-  ok(sc.maxPerNode >= 18 && sc.maxPerNode <= 24, `⑯c 节点钳制落在裁定区间 [18,24]（实到 ${sc.maxPerNode}）`);
+  ok(sc.maxPerNode >= 18 && sc.maxPerNode <= 35, `⑯c 节点钳制落在区间 [18,35]（实到 ${sc.maxPerNode}；上界按 §4.222 校准由 24 抬到 35）`);
   ok(sc.maxAlivePerWave <= sc.maxPerWave, `⑯d 活体上限不大于单波总量（${sc.maxAlivePerWave} ≤ ${sc.maxPerWave}）`);
   ok(validateScale(sc).length === 0, `⑯e 现行参数通过不变式校验（实到 ${validateScale(sc).length} 项违规）`);
 
@@ -1131,6 +1132,41 @@ section('⑯ 标准模式钳制参数（D1a）');
      '⑰d 负向：cap=0 被下钳到 1（分批投送不会因上限 0 而停摆）');
   ok(RULES.encounter.aliveByDifficulty.enabled === false,
      '⑰e 上述构造全部用副本，RULES 本体仍是关闭态');
+}
+
+// ============ ⑱ 单节点总敌数上限按难度分档（MS3 内容量校准，2026-12-25 §4.222）============
+// 本段锁三件事：① 现行 RULES 的分档值（难度 ≤0.25 取 35、其余取 22）经 nodeBudgetFor 正确给出；
+// ② 关闭 / 缺键 / 难度 NaN 一律退回天花板 maxPerNode；③ 越界档位被钳到天花板，且不污染 RULES。
+{
+  const sc = RULES.encounter.standardScale;
+  const budget = ENC.nodeBudgetFor;
+  ok(typeof budget === 'function' && typeof ENC.tierCapFor === 'function', '⑱a nodeBudgetFor / tierCapFor 已导出');
+  const cfg = sc.maxPerNodeByDifficulty;
+  ok(cfg && cfg.enabled === true && cfg.tiers.length === 2
+     && cfg.tiers[0].upTo === 0.25 && cfg.tiers[0].cap === sc.maxPerNode && cfg.tiers[1].cap === 22
+     && !Number.isFinite(cfg.tiers[1].upTo),
+     '⑱a 现行分档值：低档 ≤0.25 取天花板 35、高档取 22（RULES 现行值）');
+  ok(budget(0.15, sc) === 35 && budget(0.22, sc) === 35 && budget(0.25, sc) === 35,
+     `⑱b 低难度（节点 0/1 与边界 0.25）取 35（实到 ${budget(0.15, sc)}/${budget(0.22, sc)}/${budget(0.25, sc)}）`);
+  ok(budget(0.26, sc) === 22 && budget(0.35, sc) === 22 && budget(0.42, sc) === 22 && budget(1.15, sc) === 22,
+     `⑱b 难度 0.26 / 0.35 / 0.42 / 1.15 取 22（实到 ${budget(0.26, sc)}/${budget(0.35, sc)}/${budget(0.42, sc)}/${budget(1.15, sc)}）`);
+  ok(budget(NaN, sc) === sc.maxPerNode && budget(undefined, sc) === sc.maxPerNode,
+     '⑱c 负向：难度 NaN / undefined ⇒ 返回天花板，不猜档');
+  ok(budget(0.42, { maxPerNode: 35 }) === 35
+     && budget(0.42, { maxPerNode: 35, maxPerNodeByDifficulty: { enabled: false, tiers: [{ cap: 1 }] } }) === 35,
+     '⑱c 负向：没有分档键 / 分档关闭 ⇒ 返回天花板（旧配置不崩）');
+  ok(budget(0.42, { maxPerNode: 35, maxPerNodeByDifficulty: { enabled: true, tiers: [{ cap: 99 }] } }) === 35,
+     '⑱c 负向：档位 cap=99 超过天花板 ⇒ 被钳到 35');
+  ok(budget(0.42, { maxPerNode: 35, maxPerNodeByDifficulty: { enabled: true, tiers: [{ cap: 0 }] } }) === 1,
+     '⑱c 负向：cap=0 被下钳到 1（不会因上限 0 而整节点无敌人）');
+  ok(budget(0.42, { maxPerNode: 35, maxPerNodeByDifficulty: { enabled: true, tiers: [] } }) === 35,
+     '⑱c 负向：tiers 为空 ⇒ 返回天花板');
+  ok(sc.maxPerNode === 35 && sc.maxPerNodeByDifficulty.tiers[1].cap === 22,
+     '⑱d 上述构造全部用副本，RULES 本体仍是标定值');
+  // 与同屏上限分档共用同一个取值函数：分档关闭时两者都退回各自的天花板
+  ok(ENC.aliveCapForDifficulty(0.15, RULES.encounter) === sc.maxAlivePerWave
+     && budget(0.42, { maxPerNode: 22 }) === 22,
+     '⑱d 两个分档共用 tierCapFor（关闭态各退回自己的天花板）');
 }
 
 // ================= 2026-11-02 M3-E/F/G：节点任务类型的胜利条件（defend / capture / breakthrough） =================

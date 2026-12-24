@@ -706,7 +706,9 @@ const RULES = {
   //   消费方（尚未接线，M3-B 起）：js/tank_map.js（makeNode 写 node.kind / generateRun 抽样）
   //   + js/tank_encounter.js（各类型 condition）+ tank_battle.html（HUD 类型标签与结算）。
   //   零回归纪律：`enabled:false` 时不得有任何类型字段进 node，run 链与现行逐字节一致。
-  //   全部数值为 [PLACEHOLDER]，待 MS3 `measure-encounter --mode=real` 校准后落值。
+  //   2026-12-25（M3-J 校准，§4.223）：**时长类参数已实测落值**（defend 波次/守点耐久、capture 点数/读条、
+  //   breakthrough 时限）；**得分倍率 / 抽样占比 / 奖励权重**仍是 [PLACEHOLDER] —— 它们需要
+  //   「流派对照」或「整链节奏」测量，本探针（单构筑、单节点）测不了，见 specs/combat/node-mission-types.md。
   nodeKinds: {
     enabled: false,                        // 总开关（false = 现行纯歼灭链，零回归）
     forceKind: null,                       // 开发期强制类型（?forceKind=defend；null = 正常抽样）
@@ -715,8 +717,13 @@ const RULES = {
     defend: {
       enabled: false,
       share: 0.2,                          // 抽样占比（[PLACEHOLDER]；index 0 恒不抽中）
-      wavesMin: 3, wavesMax: 4,            // 固定 3~4 波反冲击（[PLACEHOLDER]）
-      ringSectorsMin: 2, ringSectorsMax: 4, // 敌人环带来袭方向数（[PLACEHOLDER]）
+      wavesMin: 3, wavesMax: 4,            // 固定 3~4 波反冲击（2026-12-25 M3-J 校准：维持；实测 4 波）
+      // 敌人环带来袭方向数。**2026-12-25 M3-J 校准发现：D3 防御点启用后本键不生效** ——
+      //   波次落位走防御点锚点（tank_battle.html `battleSpawnWaveUnits`：`useAnchors` 为真时
+      //   出生点取锚点，bearing 只在「无锚点」的回退路径里被读），来袭方向实际由锚点位置决定
+      //   （全部来自推进轴前方）。要让它生效必须改 defend 的落位口径，属设计裁定，见
+      //   specs/combat/node-mission-types.md「M3-J 数值校准」的遗留项。值保持不动。
+      ringSectorsMin: 2, ringSectorsMax: 4,
       clearBonusPct: 0.2,                  // 守点目标存活 bonus；被毁则归零
       // M3-J（2026-11-03）：守点被毁 = 本节点**任务失败**（用户裁定「守住这个点」是 defend 的
       //   唯一实质内容；改前只归零 bonus、波全清仍判胜利 ⇒ defend 与歼灭只在加分上不同）。
@@ -730,28 +737,37 @@ const RULES = {
       //   改前守点直接借用 `RULES.coverTiers.building.hp`（= 3 发），实测 **W1 开打 8 秒就被打爆**
       //   （3 个敌人各打 1~2 发），defend 节点在玩家还没反应过来时就判失败 —— 任务根本不成立。
       //   口径：守点是「要守一整场」的目标，耐久必须能撑过 `wavesMin~wavesMax` 波的累计火力。
+      //   单发命中 = 1 点耐久（`js/tank_fire.js` 掩体命中分支 `dmgCover(cover,1,'shell')`）。
       //
-      //   实测定量（seed 20261119，`scripts/measure-encounter-real.cjs`，守点耐力求和法）：
-      //   - 单发命中 = 1 点耐久（`js/tank_fire.js:1434` `dmgCover(cover,1,'shell')`；
-      //     `js/tank_cover.js:190` 只在 hp 非有限值时才短路，运行时赋的有限 hp 照常扣）；
-      //   - **单波累计火力 ≈ 17~18 发**（W1 全程观测；`guardHp=3000` 时 3000→2982/2983）；
-      //   - 3 波 ≈ 51~54、4 波 ≈ 68~72。
-      //   ⇒ 取 **60**：放着不管会在第 3~4 波之间被打穿，玩家回防就能救下 ——
-      //     正好是「不救就守不住、救得及时就守得住」的窗口，而不是 30（第一波必爆）或
-      //     3000（整场打不穿，等于没有守点压力）。
-      //   [PLACEHOLDER] 仍待多 seed + 多难度复核（本值来自单 seed 的求和方法）。
+      //   2026-12-25 多 seed 复核（节点 0，三 seed，4 波；`scripts/measure-encounter-real.cjs`）：
+      //   - 探针正常还手：守点只挨 **1~6 发**（60 → 56~59）—— 会还手时守点几乎没有压力；
+      //   - 探针离开守点去追残敌：挨 **13~17 发**（60 → 43~47）；
+      //   - 玩家完全不还手（FIRE=0 基线）：**单波 ≈ 63~64 发**。
+      //   ⇒ **维持 60**：语义是「放着不管第一波内被打穿，回防就守得住」；30 = 稍一走开就爆，
+      //     3000 = 整场打不穿（等于没有守点压力）。
+      //   沿革：2026-11-19 的「单波 ≈ 17~18 发」是单 seed、且探针贴着守点站（炮管被守点挡住、
+      //   93s 只打出 5 发）时的读数，已被 D2/D3 启用后的内容量与探针站位修正取代。
       guardHp: 60,
     },
     capture: {
       enabled: false,
       share: 0.2,                          // 抽样占比（[PLACEHOLDER]；index 0 恒不抽中）
-      pointsMin: 2, pointsMax: 3,          // 一节点 2~3 个点逐个读满（[PLACEHOLDER]）
-      secondsPerPoint: 12,                 // 单点读条时长（[PLACEHOLDER]；敌方进圈暂停）
+      pointsMin: 2, pointsMax: 3,          // 一节点 2~3 个点逐个读满（2026-12-25 M3-J 校准：三个 seed 均抽到 3 点）
+      // 2026-12-25（M3-J 校准）：**维持 12**。曾试 15s/圈想抬时长，实测不支持：15s 三局游戏内时钟
+      //   122.1 / 142.2 / 316.0s（中位 142.2），12s 一局 164.0s —— 波动远大于 9s 的差值，
+      //   且读条是纯等待、不是决策密度。占领时长由「赶路 + 读条 + 争夺」共同决定，
+      //   胜利条件是拔满点而非清完波次，快局天然短于歼灭（详见 specs/combat/node-mission-types.md）。
+      secondsPerPoint: 12,
       counterAttackAt: 0.5                 // 读条到 50% 触发反冲击前锋
     },
     breakthrough: {
       enabled: false,
-      timeLimitSeconds: 180,               // 限时抵达出口（[PLACEHOLDER]，与单节点 180~300s 同量级）
+      // 2026-12-25（M3-J 校准）：180 → **300**。校准依据见 specs/combat/node-mission-types.md
+      //   「M3-J 数值校准」一节：逐点打穿的实测（自动瞄准探针）约 165~197s 挂钟，真人更慢；
+      //   180 的旧占位值会让「打得稳但慢」的玩家必然超时，而超时的处置是**低分结算**——
+      //   惩罚的是拖延，不该惩罚正常推进。取 D1 单节点上界 300 = 「一个节点的时长预算到顶」，
+      //   超过即判定超时。`earlyBonusPct` 的「提前」按此口径 = 时限内抵达（页面 `encInfo.elapsed < limit`）。
+      timeLimitSeconds: 300,
       timeoutScorePct: 0.5,                // 超时低分结算倍率（[PLACEHOLDER]；不是 gameover）
       earlyBonusPct: 0.2                   // 提前抵达 bonus；超时按低分结算（非 gameover）
     },
@@ -966,8 +982,8 @@ const RULES = {
       enabled: true,           // 2026-12-24 D3 启用（§4.220）；false = 显式回退旧防线路径
       spacingScreens: 0.9,     // 点间距基准（× 视口宽 vw；与 defenseLine 同口径）
       spacingDiff: [1.15, 0.85], // 间距难度系数（难度越高间距越窄 ⇒ 点越密）
-      linesMin: 4,             // 防御点数下限（对齐现行 strip 防线 4~6 量级）
-      linesMax: 6,             // 防御点数上限
+      linesMin: 7,             // 防御点数下限（2026-12-25 MS3 内容量校准 §4.222：4 → 7，与上限取平）
+      linesMax: 7,             // 防御点数上限（6 → 7；校准后各难度点数相同，难度差异改由编成与敌人数承担）
       perPointMin: 3,          // 单点守军容量下限（对齐 strip.defenseLine.perAnchorMin）
       perPointMax: 4,          // 上限（对齐 strip.defenseLine.perAnchorMax）
       maxPerNode: 18,          // 单节点敌数上限（与 strip.defenseLine.maxPerNode 同量级）
@@ -1176,7 +1192,14 @@ const RULES = {
     //     仍为 [PLACEHOLDER]，随校准走。
     //   [PLACEHOLDER] 以上 24 / 8 / 8 三个数值待 `measure-encounter --mode=real` 实测标定，
     //   标定依据写进 `specs/combat/encounter-pacing.md`；未标定前不得按体感微调。
-    standardScale: { diffCountScale: 3, maxPerWave: 8, maxPerNode: 24, maxAlivePerWave: 8 },
+    //   **2026-12-25 MS3 内容量校准（§4.222）**：`maxPerNode` 24 → **35**（天花板），并新增按难度分档：
+    //   难度 ≤0.25 取 35（节点 0/1 实测 27 敌、六局 162.0~299.5s、中位 214.0s），更高难度取 **22**
+    //   （维持校准前的单节点总量，只把 5 波摊成 7 波、每波强度更低；28 辆时实测打到 25 辆已用 343s，
+    //   推算清完约 380s，超 D1 的 300s 上界）。`maxPerWave` / `maxAlivePerWave` 不动。
+    standardScale: {
+      diffCountScale: 3, maxPerWave: 8, maxPerNode: 35, maxAlivePerWave: 8,
+      maxPerNodeByDifficulty: { enabled: true, tiers: [{ upTo: 0.25, cap: 35 }, { cap: 22 }] },
+    },
     // --- 2026-11-02 用户裁定 D4：同屏活体上限按难度分档（机制 2026-12-24 落地，§4.221）---
     //   「低难度回收、高难度维持 8」。`standardScale.maxAlivePerWave` 从此是**天花板**：
     //   任何难度的档位都不得超过它。`enabled=false`（默认）⇒ 各难度一律等于 maxAlivePerWave，

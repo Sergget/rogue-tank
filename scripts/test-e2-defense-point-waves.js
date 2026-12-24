@@ -280,8 +280,8 @@ try {
     }
   }
   ok(pointsChecked >= 6, `points 模式扫到 encounter 节点 ${pointsChecked} 个（≥6）`);
-  ok(Math.min(...pointWavesSeen) >= 4 && Math.max(...pointWavesSeen) <= 6,
-    `波数落在防御点量级 4~6（实测 ${Math.min(...pointWavesSeen)}~${Math.max(...pointWavesSeen)}）——预算分摊口径不变（nodeBudget=max(waveCount,min(24,waveCount×6))，波均 ≤6、同屏 aliveCap=4 不变）`);
+  ok(Math.min(...pointWavesSeen) === 7 && Math.max(...pointWavesSeen) === 7,
+    `波数 = 校准后的防御点数 7（实测 ${Math.min(...pointWavesSeen)}~${Math.max(...pointWavesSeen)}；2026-12-25 §4.222）`);
 } finally {
   RULES.nodeMap.defensePoints.enabled = DEFAULT_DP_ENABLED;
 }
@@ -306,6 +306,19 @@ ok(RULES.nodeMap.defensePoints.enabled === DEFAULT_DP_ENABLED, 'RULES 已还原�
   const readIdx = codeLines.findIndex(isRead);
   ok(defIdx >= 0 && readIdx > defIdx && readIdx - defIdx <= 6,
     '负向：天花板直读位于 waveAliveCapFor 函数体内（不是游离在外的第二口径）');
+}
+
+// ================= MS3 内容量校准：页面波次派生块的节点预算必须走 nodeBudgetFor（2026-12-25 §4.222） =================
+//   派生块若直接读 standardScale.maxPerNode，就绕过了「高难度取 28」的分档，单节点敌数会回到 32。
+{
+  const codeLines = HTML.split('\n').filter(l => !/^\s*(\/\/|\/\*|\*)/.test(l));
+  const idx = codeLines.findIndex(l => /const nodeCap = \(typeof nodeBudgetFor === 'function'\)/.test(l));
+  ok(idx >= 0, '页面派生块经 nodeBudgetFor 取节点敌数上限');
+  const window = codeLines.slice(idx, idx + 4).join('\n');
+  ok(/nodeBudgetFor\(diff, scaleCfg\)/.test(window),
+    '负向：nodeBudgetFor 收到的是本节点难度 diff 与 scaleCfg（不是别的对象）');
+  ok(/Number\.isFinite\(scaleCfg\.maxPerNode\) \? scaleCfg\.maxPerNode : 24/.test(window),
+    '负向：降级分支只在分档判定不可用时退回直接读天花板');
 }
 
 console.log(`\n=== 汇总：${pass} 通过 / ${fail} 失败 ===`);

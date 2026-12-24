@@ -1,6 +1,6 @@
 # 遭遇导演
 
-> **摘要**：3D 三波编成与正式局波次管线、防御点/守军默认路径、阶段机及 `RULES.encounter` 参数口径。D2/D3 默认路径中位 128.4s，180~300s 目标未达标。
+> **摘要**：3D 三波编成与正式局波次管线、防御点/守军默认路径、阶段机及 `RULES.encounter` 参数口径。MS3 内容量校准后节点 0 六局中位 214.0s，落进 180~300s。
 > **适用版本**：现行（2026-12-24；D5 基线 §4.219，D2/D3 默认启用 §4.220）
 > **源自**：2026-10-28 G1「完整 3～5 分钟遭遇」新增；`docs/specs/combat.md` §19（新建）
 > **相关**：[遭遇节奏与时长预算](./encounter-pacing.md) · [敌方 AI](./enemy-ai.md) · [友军指挥与战术协同](./ally-command.md) · [浏览器测试链](../editor/browser-tests.md) · [渲染路线](../map/rendering-roadmap.md)
@@ -99,7 +99,7 @@ bearing 口径：世界坐标弧度角（y 向下），`0` = 正东(+x)，`+π/2
 | `SPAWN_DIST_HARD_FLOOR` | `380` | 模块内部常量（页面不读）。低于此距离敌人出场即互射，「压上来」的过程感全失还会让 HUD 骗人；取自 1440×864 战场居中最窄方位（正南：`864/2 − 40 = 392`）的下浮 |
 | `spawnTries` | `40` | 40 次伯努利采样在 covers 密集图上仍有 ~97% 命中率；单次 O(1) 点判定，最坏 40 × 5 单位 = 200 次判定，不卡帧 |
 | `intelInterval` | `6` | 语义是「进攻方指挥部持续更新你的方位」；频率低于敌人机动重掷周期，让换位/绕后的收益不被立刻抹平 |
-| `waves` | 3 波 | 见 [波次编成](#波次编成)。**切片口径**——正式局（`tank_battle.html`，`standardEnabled:true`）自 2026-10-30 夜批（§4.186）起按 `standardWaves` **原型循环派生**：波数 = `node.encounterAnchors.length`（strip 防线数 4~6），第 i 波取 `standardWaves[i % len]`；`mode:'lines'` 节拍（`lineHold` 等玩家推进）见 §4.181 |
+| `waves` | 3 波 | 见 [波次编成](#波次编成)。**切片口径**——正式局（`tank_battle.html`，`standardEnabled:true`）自 2026-10-30 夜批（§4.186）起按 `standardWaves` **原型循环派生**：波数 = `node.encounterAnchors.length`（strip 防线数 4~6；防御点模式下是点数，2026-12-25 校准为 7，见本节末尾的沿革），第 i 波取 `standardWaves[i % len]`；`mode:'lines'` 节拍（`lineHold` 等玩家推进）见 §4.181 |
 
 ### 正式局（standard）扩展契约（2026-10-30 夜批 §4.186，现行）
 
@@ -107,7 +107,8 @@ bearing 口径：世界坐标弧度角（y 向下），`0` = 正东(+x)，`+π/2
 - **胜利判定**：encounter 节点波次全清后若玩家未达 `exitX` ⇒ 只置页面 `battleExitReady`、不结算，玩家开到出口才走 clearing（Boss 节点不受影响）。
 - **telegraph 文案**：有锚点且 `lineX` 有限时为「第 N 波来袭 · 前方约 Xpx」（防线语义），否则回退 bearing 八方位。
 - **已知语义分歧（已定案 2026-10-31）**：`standardScale.maxPerWave` 语义定案为「**单波总敌数**封顶」（旧「每 unit 各自封顶」作废）；新增 `maxPerNode=24`（单节点总量闸，补上旧波次路径绕过铺敌上限的缺口）与 `maxAlivePerWave`（同波同屏上限）。页面按节点预算**按防线均分**并**按兵种比例裁剪**；超出同屏上限的单位进待投送队列，由击杀驱动在**摄像机视口外**逐辆补投（0.25s 节流）。三值 `[PLACEHOLDER]` 待 `measure-encounter` 标定。实测效果见 `DEVELOPMENT-batches-2026-10.md` §4.187（diff=1×6 防线 60→24 辆、单波峰值 14→≤6）。
-  - **数值沿革（2026-11-02 订正）**：~~`maxAlivePerWave=4`~~ → **`maxAlivePerWave=8`**（`maxPerWave` 同步 6→8）。依据：12 辆同屏压测 §4.194（8 敌 + 2 友 + 1 玩家全层 PASS，1080p EMA 16.62ms、4→8 敌边际成本 ≈0）+ 用户 2026-11-01 裁定「1+2」落地（§4.195）。关系不变式 `maxAlivePerWave ≤ maxPerWave` 由 `test-encounter` ⑯d 锁住。**现行唯一口径 = `js/tank_rules.js` 的 `RULES.encounter.standardScale`**（当前 `{ maxPerWave: 8, maxPerNode: 24, maxAlivePerWave: 8 }`）。
+  - **数值沿革（2026-11-02 订正）**：~~`maxAlivePerWave=4`~~ → **`maxAlivePerWave=8`**（`maxPerWave` 同步 6→8）。依据：12 辆同屏压测 §4.194（8 敌 + 2 友 + 1 玩家全层 PASS，1080p EMA 16.62ms、4→8 敌边际成本 ≈0）+ 用户 2026-11-01 裁定「1+2」落地（§4.195）。关系不变式 `maxAlivePerWave ≤ maxPerWave` 由 `test-encounter` ⑯d 锁住。**现行唯一口径 = `js/tank_rules.js` 的 `RULES.encounter.standardScale`**（当前 `{ maxPerWave: 8, maxPerNode: 35, maxAlivePerWave: 8, maxPerNodeByDifficulty: { enabled: true, tiers: [{ upTo: 0.25, cap: 35 }, { cap: 22 }] } }`）。
+  - **数值沿革（2026-12-25 MS3 内容量校准，§4.222）**：~~`maxPerNode=24`~~ → **`35`**，并新增 `maxPerNodeByDifficulty`：难度 ≤0.25 取 35、其余取 22（维持校准前的单节点总量）。判定入口 `nodeBudgetFor(difficulty, standardScale)`（`js/tank_encounter.js`，与同屏上限分档共用 `tierCapFor`）；页面波次派生块经它取节点预算。依据：节点 0 实测 6 局 162.0~299.5s、中位 214.0s（27 敌 / 7 波）；高难度不设档时 32 敌打到 28 辆已用 304s、高档取 28 时打到 25 辆已用 343s，均超出 D1 的 300s 上界；取 22 是维持校准前总量、把 5 波摊成 7 波。波数同步由防御点数决定：`linesMin=linesMax=7`。标定数据见 `specs/combat/encounter-pacing.md`。
   - **2026-11-02 用户裁定 D4：同屏活体上限按难度分档**（低难度回收、高难度维持 8）。机制与标定值于 2026-12-24 落地（§4.221），**现行唯一口径 = `RULES.encounter.aliveByDifficulty`**：`{ enabled: false, tiers: [{ upTo: 0.25, cap: 4 }, { cap: 8 }] }`。
     - **判定**：纯函数 `aliveCapForDifficulty(difficulty, RULES.encounter)`（`js/tank_encounter.js`）。`enabled=true` 时取第一个 `difficulty ≤ upTo` 的档的 `cap`，都不满足取末档；任何档位都不得超过天花板 `standardScale.maxAlivePerWave`。难度为 NaN、档位缺 `cap`、`tiers` 为空等情况一律返回天花板；`cap` 下钳到 1。
     - **页面消费**：首批投送与击杀后补投都经页面统一入口 `waveAliveCapFor(difficulty)`（`tank_battle.html`），不得直接读天花板。

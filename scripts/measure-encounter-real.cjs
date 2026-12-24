@@ -23,6 +23,16 @@
 //   炮塔对准率 ≥ 10%）任一不成立即判本次读数作废、退出码 2。起因：2026-11-19 的瞄准修复
 //   （§4.216）用了页面 IIFE 内不可见的裸 `cam`，整段瞄准从未执行过，异常被 `catch` 吞掉、
 //   汇总也不读，11-19 两批的读数因此全部带病。详见 §4.218。
+//
+// 2026-12-25（M3-J 数值校准，§4.223）：五处改动。
+//   ① defend 站位从「贴守点 90px」改为「守点朝最近敌人方向 170px」——贴守点时炮管被守点挡住、
+//      每次被挡白扣一轮装填（93s 只打出 5 发）；
+//   ② 绕障从「只改目标 y 偏移」改为**横向挪步**，开出口一段改为**沿路面带**（追敌离开路面会
+//      钻进贴地图边缘的建筑群）；
+//   ③ breakthrough 缺省**逐点打穿**，`RUSH=1` 才是直冲出口（下界读数）；
+//   ④ 采样与汇总同时记录**导演游戏内时钟**（主循环 dt 钳 0.2s/帧，无头慢帧会把挂钟拉长约 19%）；
+//   ⑤ 阵亡 / 失败 / 卡住时输出**现场**（玩家 / 残敌 / 守点 / 占领圈 / 附近掩体 / 页面日志 /
+//      **玩家受伤账本**——包 `applyDamage` 记每笔伤害与调用栈，死因不用猜）。
 
 const http = require('http');
 const path = require('path');
@@ -64,6 +74,22 @@ const tierCfg = (() => {
   if (!(upTo > 0 && upTo < 1) || !(Number.isInteger(low) && low >= 1) || (high !== null && !(Number.isInteger(high) && high >= low))) bad();
   return { upTo, low, high };
 })();
+// 2026-12-25（MS3 内容量校准）：`OVR` = JSON 对象，键是 RULES 里的点分路径，值是要写入的数/布尔/字符串。
+//   例：OVR='{"nodeMap.defensePoints.linesMin":6,"nodeMap.defensePoints.linesMax":6,"encounter.standardScale.maxPerNode":30}'。
+//   只改页面内的运行时值、不改文件；写入后逐项读回自证，写不进去就失败退出。用于「同一节点、不同参数」的对照测量。
+const OVR = (() => {
+  const raw = (process.env.OVR === undefined || process.env.OVR === '') ? null : String(process.env.OVR);
+  if (raw === null) return null;
+  let obj;
+  try { obj = JSON.parse(raw); } catch (e) { throw new Error(`OVR 不是合法 JSON：${raw}`); }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error('OVR 必须是 JSON 对象（路径 → 值）');
+  for (const k of Object.keys(obj)) {
+    const t = typeof obj[k];
+    if (!/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)+$/.test(k)) throw new Error(`OVR 路径非法：${k}`);
+    if (t !== 'number' && t !== 'boolean' && t !== 'string') throw new Error(`OVR 值只能是数/布尔/字符串：${k}`);
+  }
+  return obj;
+})();
 // 2026-11-19（M3-J 校准）：`KIND` 把「单类型试玩入口」接到测量链上。
 //   `KIND` 为空 ⇒ 裸 URL，与改前逐字节一致（默认关闭态零行为变更）。
 //   填 `defend` / `capture` / `breakthrough` ⇒ 走 `?nodeKinds=all&forceKind=<kind>`
@@ -86,6 +112,12 @@ const SEED = (process.env.SEED === undefined || process.env.SEED === '') ? null 
 //   `HEAL=0` 关闭自动回血。默认开：校准要测「内容量/时长」，玩家中途死亡会让每个参数都读成
 //   「存活时间」，与参数本身无关。开启时汇总里会明示「玩家不死（自动回血）」。
 const PLAN = String(process.env.PLAN || 'auto').trim() === 'nearest' ? 'nearest' : 'auto';
+// 2026-12-25（M3-J 校准）：breakthrough 的两种推进口径。
+//   基线实测（2026-12-25，三 seed）显示「直冲出口」只需 51~95s：波次是顺序推进的
+//   （清完当前波 + 越过下一道防线才发下一波），一路不回头就只会触发 1~3 波 ⇒ 节点内容量被整体跳过。
+//   默认口径改为**逐点打穿**（有敌人追最近敌人、无敌人开向出口），测的是「典型通关时长」；
+//   `RUSH=1` 保留直冲出口，作为「可打可绕」的下界读数单独记录。
+const RUSH = String(process.env.RUSH || '').trim() === '1';
 const HEAL = String(process.env.HEAL === undefined ? '1' : process.env.HEAL).trim() !== '0';
 // 2026-11-19（M3-J 校准）：`FIRE=0` 关掉玩家的左键连发，用于**归因**——
 //   defend 实测「敌方开火 15~22 发，守点耐久却掉了 60」⇒ 差额必须找到来源。
@@ -188,6 +220,29 @@ async function ensureServer() {
       if (applied !== want) throw new Error(`TIERS 覆盖未按预期生效（读回 ${applied}，期望 ${want}）`);
       console.log(`分档覆盖：aliveByDifficulty → ${applied}`);
     }
+    // 2026-12-25（MS3 内容量校准）：OVR 覆盖必须在节点生成之前生效；逐项写入并读回自证。
+    if (OVR !== null) {
+      const applied = await page.evaluate((ovr) => {
+        const out = {};
+        for (const k of Object.keys(ovr)) {
+          const parts = k.split('.');
+          let cur = RULES;
+          for (let i = 0; i < parts.length - 1; i++) {
+            if (!cur || typeof cur !== 'object') return { error: `路径不存在：${k}` };
+            cur = cur[parts[i]];
+          }
+          const last = parts[parts.length - 1];
+          if (!cur || typeof cur !== 'object' || !(last in cur)) return { error: `键不存在：${k}` };
+          const before = cur[last];
+          cur[last] = ovr[k];
+          out[k] = { before, after: cur[last] };
+          if (cur[last] !== ovr[k]) return { error: `写入失败：${k}` };
+        }
+        return out;
+      }, OVR);
+      if (applied && applied.error) throw new Error(`OVR 覆盖未生效（${applied.error}）`);
+      console.log(`参数覆盖：${Object.keys(applied).map(k => `${k}=${applied[k].before}→${applied[k].after}`).join(' · ')}`);
+    }
     await wait(1200);
     await page.evaluate(() => { const b = document.querySelector('.enter-btn'); if (b) b.click(); });
     // 2026-11-19（M3-J 校准）：固定种子。必须插在「开始出击」之前——
@@ -248,14 +303,25 @@ async function ensureServer() {
       });
     }
     let kindProbe = await readKindProbe();
-    // 2026-11-19：`NODE` 原来只用于打印，脚本从不导航 ⇒ `NODE=1` 会静默测节点 0（假读数）。
-    //   页面没有「battle → map」的测试钩子（`skipToNode` 仅 map 态可用），为测量去改正式页面
-    //   不属于校准范围。所以这里**显式拒绝** NODE>0，而不是假装支持。
-    //   M3-J 校准只需要节点 0：`forceKind=defend/capture/breakthrough` 下节点 0 就是目标类型
-    //   （`js/tank_map.js:515 computeNodeKind` 的 `fkNonCombat` 只对 shop/supply/event 跳过 index 0）。
+    // 2026-12-25（MS3 内容量校准）：`NODE>0` 现在是真导航——页面已有 `__TEST__.jumpToNode(n)`
+    //   （battle → map → battle，白名单转移，不结算不发奖励）。进入后重新读类型自证，读不对就失败退出。
+    //   口径限制：跳过去的节点**不带任何卡牌**，玩家状态只有开局默认值；Boss 节点（每第 3 个）没有波次导演，不适用。
     if (NODE_INDEX > 0) {
-      throw new Error(`NODE=${NODE_INDEX} 不支持：本脚本只能测节点 0（页面无 battle→map 测试钩子，`
-        + `不做隐式导航以免产出假读数）。M3-J 校准用 NODE=0 即可。`);
+      const jumped = await page.evaluate((n) => {
+        try { return window.__TEST__.jumpToNode ? window.__TEST__.jumpToNode(n) : 'no-hook'; }
+        catch (e) { return 'error: ' + (e && e.message); }
+      }, NODE_INDEX);
+      if (jumped !== NODE_INDEX) throw new Error(`NODE=${NODE_INDEX} 跳转失败（${jumped}）`);
+      const arrived = await page.waitForFunction(
+        (n) => window.__TEST__.flowState() === 'battle' && window.__TEST__.currentNodeIndex() === n,
+        NODE_INDEX, { timeout: 15000 }
+      ).then(() => true).catch(() => false);
+      if (!arrived) throw new Error(`NODE=${NODE_INDEX} 跳转后未进入该节点的 battle 态`);
+      await wait(1500);
+      kindProbe = await readKindProbe();
+      const encNow = await page.evaluate(() => { const e = window.__TEST__.encounter ? window.__TEST__.encounter() : null; return e ? { waveCount: e.waveCount, kind: e.kind } : null; });
+      if (!encNow) throw new Error(`NODE=${NODE_INDEX} 不是波次导演节点（Boss 节点不适用本测量）`);
+      console.log(`节点跳转：NODE=${NODE_INDEX} · 导演 kind=${encNow.kind} · 波数 ${encNow.waveCount} · 不带卡牌`);
     }
     if (kindProbe.nodeIndex !== null && kindProbe.nodeIndex !== NODE_INDEX) {
       throw new Error(`节点索引自证失败：请求 NODE=${NODE_INDEX}，实测 #${kindProbe.nodeIndex}`);
@@ -272,7 +338,7 @@ async function ensureServer() {
     // 2026-11-19：PLAN / HEAL 从 Node 侧传进来（evaluate 的闭包在页面里，读不到进程环境变量）。
     await page.evaluate((probeCfg) => {
       const T = window.__TEST__;
-      const PLAN = probeCfg.plan, HEAL = probeCfg.heal, FIRE = probeCfg.fire;
+      const PLAN = probeCfg.plan, HEAL = probeCfg.heal, FIRE = probeCfg.fire, RUSH = probeCfg.rush === true;
       const RUN = probeCfg.nodes > 1;      // 连续节点模式（NODES ≥ 2）
       window.__PLAN = PLAN;
       window.__LOG = [];
@@ -393,6 +459,30 @@ async function ensureServer() {
       //   `fireTank` 内部最终走 `firePrimaryShell`（主炮）或副武器分支；主炮口径足够回答
       //   「目标欲望是否生效」，副武器口径记在 other 桶外单独不追踪（数量占比极低）。
       window.__SHOT_TARGETS = { player: 0, guard: 0, other: 0 };
+      // 2026-12-25（M3-J 校准）：**玩家受伤账本**。第四、五轮 defend 各有一局 60~100s 阵亡，
+      //   而敌方主炮分桶里「打玩家」是 0 —— 死因既不在主炮分桶里、页面日志末 8 行也没有。
+      //   `applyDamage`（js/tank_physics.js）是所有伤害的单一收口（炮弹/溅射/炮击/DOT/溺毙/
+      //   撞击/无人机/地雷），在这里记下每一笔打在玩家身上的伤害 + 调用栈前几帧，死因就不用猜。
+      window.__PDMG = [];
+      const origApplyDamage = window.applyDamage;
+      if (origApplyDamage) {
+        window.applyDamage = function (target, amount, src) {
+          try {
+            if (target && window.__TEST__ && target === window.__TEST__.player()) {
+              const st = String(new Error().stack || '').split('\n').slice(2, 7)
+                .map(l => l.trim().replace(/^at /, '').replace(/\s*\(.*$/, '')).join(' < ');
+              window.__PDMG.push({
+                t: Math.round((performance.now() - (window.__T0 || 0)) / 100) / 10,
+                amount: Math.round((Number(amount) || 0) * 10) / 10,
+                hpBefore: Math.round((Number(target.hp) || 0) * 10) / 10,
+                src: src ? { team: src.team, id: src.id, ammo: src.ammoKey, shooter: src.shooter && src.shooter.team } : null,
+                via: st,
+              });
+            }
+          } catch (e) { /* 记账失败不影响伤害结算 */ }
+          return origApplyDamage.apply(this, arguments);
+        };
+      }
       window.__SHOTS = 0;
       const origPrimary = window.firePrimaryShell;
       if (origPrimary) window.firePrimaryShell = function(sh, tgt, ...a2){
@@ -428,33 +518,28 @@ async function ensureServer() {
               if (d < bd) { bd = d; aimTarget = e; }
             }
           }
-          // 类型感知推进目标（PLAN=nearest 时退回旧行为：追最近敌人 / 下一道防线）
-          const kindNow = (T.nodeKind ? T.nodeKind() : null) || 'exterminate';
-          let moveGoal = null, stopNear = 600;
-          if (PLAN === 'auto') {
-            if (kindNow === 'defend') {
-              // 守在守点旁（环内侧 90px）：既在护墙环保护下，又不挡住缺口射界。
-              const g = T.guardTarget ? T.guardTarget() : null;
-              if (g) { moveGoal = { x: g.x, y: g.y }; stopNear = 90; }
-            } else if (kindNow === 'capture') {
-              // 走向「最近的未拔满圈」，进圈即停（读条由生产逻辑自己走）。
-              const zs = (T.captureZones ? T.captureZones() : null) || [];
-              let best = null, bz = Infinity;
-              for (const z of zs) {
-                if (!z || (z.progress || 0) >= 1) continue;
-                const d = Math.hypot(z.x - p.x, z.y - p.y);
-                if (d < bz) { bz = d; best = z; }
+          // 2026-12-25（M3-J 校准）：开出口这一段改走**路面带**。
+          //   第三轮 breakthrough 两局清完波次后卡死：探针追敌人时离开路面、钻进贴地图边缘的建筑群
+          //   （y=199 / y=1201），而原有绕行只改 y 偏移（±160~640 交替），在边缘地带无处可绕。
+          //   路面带（tier='road' 的掩体条目，生成期保证路上没有房屋/树木）是人也会走的路：
+          //   已在带内 ⇒ 沿带直行；不在带内 ⇒ 先斜切回最近的一条带，再沿带直行。
+          const roadLane = (p) => {
+            let best = null, bd = Infinity;
+            if (typeof covers !== 'undefined' && Array.isArray(covers)) {
+              for (const c of covers) {
+                if (!c || c.tier !== 'road' || !Number.isFinite(c.y) || !Number.isFinite(c.h)) continue;
+                const half = Math.abs(c.h) / 2;
+                const d = Math.max(0, Math.abs(p.y - c.y) - half);
+                if (d < bd) { bd = d; best = { y: c.y, half }; }
               }
-              if (best) { moveGoal = { x: best.x, y: best.y }; stopNear = 20; }
-            } else if (kindNow === 'breakthrough') {
-              // 朝出口冲。exitX 只能经 `__TEST__.nodeExitX()` 读（2026-11-19 新增）——
-              //   `currentNode` 是 battle 页 IIFE 内的绑定，evaluate 里 `typeof currentNode`
-              //   恒为 'undefined'，此前这一支从未生效（实测 distToExit 恒 -1、卡在 W1 不动）。
-              let ex = null;
-              try { ex = T.nodeExitX ? T.nodeExitX() : null; } catch (e) { ex = null; }
-              if (Number.isFinite(ex)) { moveGoal = { x: ex, y: p.y }; stopNear = 60; }
             }
-          }
+            if (!best) return { y: p.y, inside: true };
+            const m = Math.min(90, best.half);   // 离带边留 90px（车宽量级），不贴边走
+            return {
+              y: Math.max(best.y - best.half + m, Math.min(best.y + best.half - m, p.y)),
+              inside: bd === 0,
+            };
+          };
           // 卡住自愈（2026-12-24）：探针没有寻路，清场后开出口、或等玩家推进时开向下一道防线，都可能被
           //   防御点护墙 / 掩体挡住（实测 10 局里 4 局停住，页面日志连续「炮管贯穿建筑」）。
           //   探针只会「转向 + 前进」，车头顶进建筑后光换目标点出不来 ⇒ 判定卡住时先倒车 1.5s，
@@ -462,22 +547,92 @@ async function ensureServer() {
           const stuckDodge = (tag, p) => {
             const key = '__DODGE_' + tag;
             const nowMs = performance.now();
-            const s = window[key] || (window[key] = { t: nowMs, x: p.x, amp: 0, dir: 1, revUntil: 0 });
-            if (nowMs - s.t > 5000) {
-              if (Math.abs(p.x - s.x) < 24) { s.amp = Math.min(640, s.amp + 160); s.dir = -s.dir; s.revUntil = nowMs + 1500; }
-              else s.amp = 0;
+            const s = window[key] || (window[key] = { t: nowMs, x: p.x, amp: 0, dir: 1, revUntil: 0, sideUntil: 0, sideX: 0, sideY: 0 });
+            // 2026-12-25（M3-J 校准第四轮）：横向挪步（sidestep）。只改目标 y 偏移不够用 ——
+            //   目标在正前方很远时航向几乎朝 +x，被竖墙挡住后纵向分量只有百分之几，5s 窗口里
+            //   x 不动 ⇒ 偏移继续加大、方向继续翻转，探针在墙前来回摆（第四轮 capture 两局
+            //   贴在防线竖墙上 900s）。现在判定卡住后先倒车 1.5s，再**直接开向一个横向路点**
+            //   （x 退 80、y 横移 amp），9s 内只干这一件事，期间不再判卡住。
+            if (nowMs - s.t > 5000 && nowMs >= s.sideUntil) {
+              if (Math.abs(p.x - s.x) < 24) {
+                s.amp = Math.min(640, s.amp + 160); s.dir = -s.dir; s.revUntil = nowMs + 1500;
+                s.sideUntil = nowMs + 1500 + 9000;
+                s.sideX = p.x - 80; s.sideY = p.y + s.dir * s.amp;
+              } else s.amp = 0;
               s.t = nowMs; s.x = p.x;
             }
-            return { off: s.amp * s.dir, reversing: nowMs < s.revUntil };
+            const side = nowMs < s.sideUntil ? { x: s.sideX, y: s.sideY } : null;
+            return { off: s.amp * s.dir, reversing: nowMs < s.revUntil, side };
           };
-          // 连续节点模式：本节点已清场 ⇒ 开向出口。出口在推进轴末端，页面要求玩家自己开到才结算。
-          if (RUN) {
+          // 横向挪步期间目标就是路点；其余时间才是「原目标 + y 偏移」。
+          const dodgeGoal = (dg, x, y) => (dg && dg.side) ? dg.side : { x, y };
+          // 类型感知推进目标（PLAN=nearest 时退回旧行为：追最近敌人 / 下一道防线）
+          const kindNow = (T.nodeKind ? T.nodeKind() : null) || 'exterminate';
+          let moveGoal = null, stopNear = 600;
+          let zoneEnemyNow = false;   // capture：是否有敌军站在未拔满的圈里（读条被暂停）
+          if (PLAN === 'auto') {
+            if (kindNow === 'defend') {
+              // 2026-12-25（M3-J 校准）：站位从「贴守点 90px」改为「守点朝最近敌人方向 170px」。
+              //   基线实测（seed 20261119 / 20261224）：贴守点时玩家 93s 只打出 5 发 —— 守点是
+              //   130×96 的 solid 掩体，车体离它只有 25~42px，炮管稍一指向守点一侧就被 `fireTank`
+              //   的炮口贯穿预检判 `barrel-blocked`，**且每次被挡都白扣一整轮装填**
+              //   （js/tank_fire.js：`shooter.reloadT = shooter.stats.reload`）。
+              //   170px 在护墙环内缘（265px）以内、离守点箱体足够远，炮管不再被自己的目标挡住。
+              const g = T.guardTarget ? T.guardTarget() : null;
+              if (g) {
+                let dx = 1, dy = 0;
+                if (aimTarget) {
+                  const n = Math.hypot(aimTarget.x - g.x, aimTarget.y - g.y) || 1;
+                  dx = (aimTarget.x - g.x) / n; dy = (aimTarget.y - g.y) / n;
+                }
+                moveGoal = { x: g.x + dx * 170, y: g.y + dy * 170 };
+                stopNear = 40;
+              }
+            } else if (kindNow === 'capture') {
+              // 走向「最近的未拔满圈」，进圈即停（读条由生产逻辑自己走）。
+              //   2026-12-25：加卡住自愈 —— 基线 seed 20261119 拔满 1 圈后 496s 停在 lineHold，
+              //   探针被掩体挡在去第 2 圈的路上（没有寻路，原先这一支不带绕行）。
+              const zs = (T.captureZones ? T.captureZones() : null) || [];
+              let best = null, bz = Infinity;
+              for (const z of zs) {
+                if (!z || (z.progress || 0) >= 1) continue;
+                const d = Math.hypot(z.x - p.x, z.y - p.y);
+                if (d < bz) { bz = d; best = z; }
+                if (es.some(e => Math.hypot(e.x - z.x, e.y - z.y) <= (z.r || 130))) zoneEnemyNow = true;
+              }
+              if (best) {
+                const dg = bz <= 60 ? { off: 0, reversing: false } : stuckDodge('zone', p);
+                moveGoal = dodgeGoal(dg, best.x, best.y + dg.off);
+                stopNear = 20;
+                window.__REVERSING = dg.reversing;
+              }
+            } else if (kindNow === 'breakthrough') {
+              // exitX 只能经 `__TEST__.nodeExitX()` 读（2026-11-19 新增）——
+              //   `currentNode` 是 battle 页 IIFE 内的绑定，evaluate 里 `typeof currentNode`
+              //   恒为 'undefined'，此前这一支从未生效（实测 distToExit 恒 -1、卡在 W1 不动）。
+              // 2026-12-25：`RUSH=1` 直冲出口（下界读数）；缺省**逐点打穿** —— 有敌人时走回退分支
+              //   追最近敌人，无敌人时开向出口（越过下一道防线才会触发下一波）。
+              let ex = null;
+              try { ex = T.nodeExitX ? T.nodeExitX() : null; } catch (e) { ex = null; }
+              if (Number.isFinite(ex) && (RUSH || !aimTarget)) {
+                const dg = RUSH ? { off: 0, reversing: false } : stuckDodge('exit', p);
+                const lane = roadLane(p);
+                moveGoal = dodgeGoal(dg, RUSH ? ex : (lane.inside ? ex : Math.min(ex, p.x + 400)), (RUSH ? p.y : lane.y) + dg.off);
+                stopNear = 60;
+                window.__REVERSING = dg.reversing;
+              }
+            }
+          }
+          // 本节点已清场 ⇒ 开向出口（单节点与连续节点两种模式都要走这一步：页面要求玩家自己开到出口才结算）。
+          {
             const encW = T.encounter ? T.encounter() : null;
             const won = !!(encW && (encW.phase === 'victory' || encW.outcome === 'victory'));
             const exW = won && T.nodeExitX ? T.nodeExitX() : null;
             if (Number.isFinite(exW)) {
-              const dg = stuckDodge('exit', p);
-              moveGoal = { x: exW + 80, y: p.y + dg.off };
+              const dg = Math.hypot(exW + 80 - p.x, p.y - p.y) <= 10 ? { off: 0, reversing: false } : stuckDodge('exit', p);
+              const lane = roadLane(p);
+              // 不在路面带内时先斜切回带（x 只前探 400px），进带后再直行出口。
+              moveGoal = dodgeGoal(dg, lane.inside ? exW + 80 : Math.min(exW + 80, p.x + 400), lane.y + dg.off);
               stopNear = 10;
               window.__REVERSING = dg.reversing;
             }
@@ -494,10 +649,13 @@ async function ensureServer() {
                 // 取该防线 y 最接近玩家的点位作为推进目标
                 let sp = spots[0];
                 for (const q of spots) if (Math.abs(q.y - p.y) < Math.abs(sp.y - p.y)) sp = q;
-                const dg = RUN ? stuckDodge('line' + gi, p) : null;
-                moveGoal = { x: sp.x, y: sp.y + (dg ? dg.off : 0) };
-                stopNear = RUN ? 40 : 120;
-                window.__REVERSING = !!(dg && dg.reversing);
+                // 2026-12-25：卡住自愈在单节点模式下也要生效（点数加密后第一波清完就卡过 400s）。
+                //   已到目标点（≤40px）时不判卡住，避免原地反复倒车。
+                const atSpot = Math.hypot(sp.x - p.x, sp.y - p.y) <= 40;
+                const dg = atSpot ? { off: 0, reversing: false } : stuckDodge('line' + gi, p);
+                moveGoal = dodgeGoal(dg, sp.x, sp.y + dg.off);
+                stopNear = 40;
+                window.__REVERSING = dg.reversing;
               }
             }
           }
@@ -510,7 +668,23 @@ async function ensureServer() {
             if (window.__HP_LAST !== hpNow) { window.__HP_LAST = hpNow; window.__HP_T = performance.now(); }
             if (performance.now() - (window.__HP_T || 0) > 15000) {
               const dgF = stuckDodge('fight' + es.length, p);
-              moveGoal = { x: aimTarget.x, y: aimTarget.y + dgF.off };
+              moveGoal = dodgeGoal(dgF, aimTarget.x, aimTarget.y + dgF.off);
+              stopNear = 60;
+              window.__REVERSING = dgF.reversing;
+            }
+          }
+          // 2026-12-25（M3-J 校准）：类型模式的「交战卡住自愈」。
+          //   上一段自愈只在回退分支生效（`moveGoal === aimTarget`）；defend / capture 的 moveGoal
+          //   是守点 / 占领圈，敌人躲在建筑后或护墙环外时探针原地等到超时（基线 seed 20261225
+          //   两局各卡约 400s）。这里按同一判据（敌血 15s 没降）放宽到这两个类型：
+          //   defend 一律去清场；capture 只在有敌军占着未拔满圈（读条被暂停）时去清场。
+          if (aimTarget && moveGoal && moveGoal !== aimTarget
+              && (kindNow === 'defend' || (kindNow === 'capture' && zoneEnemyNow))) {
+            const hpNow2 = es.reduce((a, e) => a + Math.max(0, e.hp || 0), 0);
+            if (window.__HP_LAST !== hpNow2) { window.__HP_LAST = hpNow2; window.__HP_T = performance.now(); }
+            if (performance.now() - (window.__HP_T || 0) > 15000) {
+              const dgF = stuckDodge('fight' + es.length, p);
+              moveGoal = dodgeGoal(dgF, aimTarget.x, aimTarget.y + dgF.off);
               stopNear = 60;
               window.__REVERSING = dgF.reversing;
             }
@@ -595,6 +769,11 @@ async function ensureServer() {
             enemies: es.length, hp: p ? Math.round(p.hp) : -1,
             maxHp: p && p.stats ? Math.round(p.stats.maxHp) : -1,
             kills: enc ? enc.kills : 0,
+            // 2026-12-25（M3-J 校准）：导演自己的**游戏内时钟**（每步 dt 累加）。
+            //   挂钟（上面的 t）在无头环境会被慢帧拉长（主循环 dt 钳到 0.2s/帧，帧耗时 32~375ms），
+            //   而突破时限 `timeLimitSeconds` 比的是游戏内时钟 —— 两个时钟必须都能看到，否则
+            //   「挂钟 218s 却没触发 180s 超时」这类现象无法解释。
+            gElapsed: enc ? Math.round(enc.elapsed * 10) / 10 : -1,
             // 2026-11-19（M3-J 校准）：敌方总血量——`kills` 只在 hp 归零瞬间由页面累加，
             //   若玩家「开了火但打不中」，kills 恒 0 且敌血不降，两者一起才能定性。
             enemyHpSum: es.reduce((a, e) => a + Math.max(0, Math.round(e.hp || 0)), 0),
@@ -733,7 +912,7 @@ async function ensureServer() {
           }
         } catch (e) { /* 记录失败不影响主循环 */ }
       }, 500);
-    }, { plan: PLAN, heal: HEAL, fire: FIRE, nodes: NODES, skip: SKIP });
+    }, { plan: PLAN, heal: HEAL, fire: FIRE, rush: RUSH, nodes: NODES, skip: SKIP });
 
     const deadline = Date.now() + CAP_S * 1000;
     let done = null;
@@ -743,6 +922,13 @@ async function ensureServer() {
       await wait(1000);
     }
     const log = await page.evaluate(() => window.__LOG);
+    // 2026-12-25（M3-J 校准）：**两个时钟都报**。导演游戏内时钟（每步 dt 累加）才是玩家实际经历的
+    //   时长：主循环把 dt 钳在 0.2s/帧，无头环境帧耗时 32~660ms 时挂钟被拉长（实测卡死局里
+    //   挂钟 600s 只推进了 180s 游戏时间），而突破时限比的是游戏内时钟。
+    {
+      const gl = log.map(r => r.gElapsed).filter(v => typeof v === 'number' && v >= 0);
+      if (gl.length) console.log(`导演游戏内时钟：末次 ${gl[gl.length - 1]}s（挂钟末次 ${log[log.length - 1].t}s）`);
+    }
     const shots = await page.evaluate(() => window.__SHOTS || 0);
     const shotTargets = await page.evaluate(() => window.__SHOT_TARGETS || { player: 0, guard: 0, other: 0 });
     const fireErr = await page.evaluate(() => ({ n: window.__FIRE_ERR || 0, msg: window.__FIRE_MSG || null }));
@@ -980,6 +1166,43 @@ async function ensureServer() {
       }
     }
 
+      const dumpScene = async () => {
+        try {
+          const scene = await page.evaluate(() => {
+            const T = window.__TEST__, p = T.player();
+            const es = (T.entities ? T.entities() : []).filter(e => e && e.team === 'enemy' && e.hp > 0);
+            const g = T.guardTarget ? T.guardTarget() : null;
+            const zs = (T.captureZones ? T.captureZones() : null) || [];
+            const near = (typeof covers !== 'undefined' && Array.isArray(covers) && p)
+              ? covers.filter(c => c && Number.isFinite(c.x) && Number.isFinite(c.y)
+                  && Math.hypot(c.x - p.x, c.y - p.y) <= 300)
+                  .slice(0, 10)
+                  .map(c => ({ x: Math.round(c.x), y: Math.round(c.y), w: Math.round(c.w || 0), h: Math.round(c.h || 0),
+                    a: Math.round((c.angle || 0) * 100) / 100, tier: c.tier }))
+              : [];
+            return {
+              player: p ? { x: Math.round(p.x), y: Math.round(p.y), hp: Math.round(p.hp), hull: Math.round((p.hullAngle || 0) * 100) / 100 } : null,
+              enemies: es.slice(0, 4).map(e => ({ x: Math.round(e.x), y: Math.round(e.y), hp: Math.round(e.hp),
+                garrison: e.garrison === true, reloadT: Math.round((e.reloadT || 0) * 10) / 10 })),
+              enemyTotal: es.length,
+              guard: g ? { x: Math.round(g.x), y: Math.round(g.y), hp: g.hp } : null,
+              zones: zs.map(z => ({ x: Math.round(z.x), y: Math.round(z.y), pct: Math.round((z.progress || 0) * 100) })),
+              exitX: T.nodeExitX ? T.nodeExitX() : null,
+              lineXs: T.encounterWaveGroups ? T.encounterWaveGroups().map(gr => Math.round(gr.reduce((a, q) => a + q.x, 0) / Math.max(1, gr.length))) : [],
+              nearCovers: near,
+              logs: T.logs ? T.logs().slice(-20) : [],
+              pdmg: (window.__PDMG || []).slice(-12),
+            };
+          });
+          console.log(`  [现场·玩家] ${JSON.stringify(scene.player)} · 出口 x=${scene.exitX} · 各防线 x=${JSON.stringify(scene.lineXs)}`);
+          if (scene.guard) console.log(`  [现场·守点] ${JSON.stringify(scene.guard)}`);
+          if (scene.zones.length) console.log(`  [现场·占领圈] ${JSON.stringify(scene.zones)}`);
+          console.log(`  [现场·残敌] 共 ${scene.enemyTotal} 辆：${JSON.stringify(scene.enemies)}`);
+          if (scene.nearCovers.length) console.log(`  [现场·附近掩体] ${JSON.stringify(scene.nearCovers)}`);
+          for (const line of scene.logs) console.log(`    日志｜${String(line).slice(0, 200)}`);
+          for (const d of scene.pdmg) console.log(`    玩家受伤｜t=${d.t}s -${d.amount}（hp ${d.hpBefore}→） src=${JSON.stringify(d.src)} via ${d.via}`);
+        } catch (e) { console.log(`  [现场] 读取失败：${e && e.message}`); }
+      };
     if (done) {
       const totalSec = Math.round(done.elapsed);
       const m = Math.floor(totalSec / 60), sec = totalSec % 60;
@@ -987,6 +1210,9 @@ async function ensureServer() {
         + ` · 击杀 ${done.kills} · 波次 ${done.waveIndex + 1}/${done.waveCount}`);
       console.log(`对照口径：MS2 门 ① 带卡牌/商店的真局一场 180~300s。`);
       // 对照：中位血量
+      // 2026-12-25：阵亡 / 失败结局也输出现场 —— 第四轮 defend 有一局 63s 阵亡而敌方主炮
+      //   一发都没打玩家（0%），死因必须从页面日志里读，不能靠猜。
+      if (done.outcome === 'player-dead' || done.outcome === 'defeat') await dumpScene();
       const hps = log.map(r => r.hp).filter(v => v >= 0);
       if (hps.length) {
         console.log(`玩家血量 首末：${hps[0]} → ${hps[hps.length - 1]}（maxHp ${log[0].maxHp}）`);
@@ -997,15 +1223,21 @@ async function ensureServer() {
       //   旧判据「enc.phase 恒 none」会把**正常结算**误报成卡住。以 flow.state 为准。
       const last = log[log.length - 1] || {};
       const settled = last.flow && last.flow !== 'battle';
+      // 2026-12-25（M3-J 校准）：单节点模式的现场诊断 —— 玩家 / 残敌 / 守点 / 占领圈 / 出口 /
+      //   玩家附近的掩体 / 页面日志末几条。基线三局「600s 无结局」时只有 phase/flow 五个采样行，
+      //   分不清「敌人躲着」「探针被挡」「目标不可达」；结算离场（settled）时同样需要现场，
+      //   因为「波次已清完但没开到出口」和「守点被毁」都走这一支。
       if (settled) {
         console.log(`\n结局: 已离开 battle（flow=${last.flow}）· ${CAP_S}s 窗口内结算完成`
           + ` · 击杀 ${last.kills} · 末态 phase=${last.phase}`);
         console.log(`说明：本次结算由节点任务失败触发（defend 守点被毁 ⇒ 低分结算，非 gameover），`
           + `或波次已清完。精确结局类型见页面上方日志。`);
+        await dumpScene();
       } else {
         console.log(`\n${CAP_S}s 内无结局（可能卡住；见日志末段 phase/flow）`);
         const tail = log.slice(-5);
         for (const r of tail) console.log(`  t=${r.t} ${r.phase} flow=${r.flow} W${r.wave + 1} 敌${r.enemies} hp=${r.hp}`);
+        await dumpScene();
         if (!process.exitCode) process.exitCode = 1;   // 探针自证失败（2）优先，不被「卡住」覆盖
       }
     }

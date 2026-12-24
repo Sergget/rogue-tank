@@ -94,9 +94,9 @@
 
 | 项 | 回退（false） | 默认防御点（true） |
 |---|---|---|
-| 选址 | `planDefenseLines` 按推进轴 bucket 均分（4~6 道） | `planDefensePoints` 纯几何选址（签名不依赖 covers），产出 `node.defensePoints`；点数随难度单调 4→5→6 |
+| 选址 | `planDefenseLines` 按推进轴 bucket 均分（4~6 道） | `planDefensePoints` 纯几何选址（签名不依赖 covers），产出 `node.defensePoints`；点数自 2026-12-25 内容量校准（§4.222）起为固定 7（`linesMin=linesMax=7`，难度差异改由编成与敌人数承担） |
 | 生成顺序 | 先 covers，点位事后 150px 就近吸附 | **点在 covers 之前确定**（E3 反转），墙/工事围绕点生成；`kind` 在 covers 生成后回填（`openRatioMax=0.85`） |
-| 波数 | `encounterAnchors.length`（防线数） | 防御点数（按 x 变化切组，4~5） |
+| 波数 | `encounterAnchors.length`（防线数） | 防御点数（按 x 变化切组，校准值 7） |
 | 首点位置 | `lineMargin` 300px 量级 | ≥ 镜头最大范围（`spawnClearanceScreens=1.25`），出生视野内无敌人（E2.1） |
 | 工事 | 竖墙列落在防线中心 x | `placeDefenseWalls` 的 `anchorXs` 消费点坐标，点驱动小段工事 |
 

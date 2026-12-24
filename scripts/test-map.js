@@ -750,6 +750,32 @@ console.log('--- B 档②③ 增援前方防线 + 推进式完成 ---');
   ok(leaked === 0, `M3-A 负向：关闭态下 node.kind 不得出现（实际 ${leaked} 个）`);
 }
 
+// ================= 2026-12-25 M3-J：数值校准落值（实测口径见 specs/combat/node-mission-types.md） =================
+// 只锁「校准后落地的值」与三条下限护栏；总开关仍由 M3-A 段锁为 false（用户未裁定启用）。
+{
+  const NK = RULES.nodeKinds;
+  ok(NK.defend.wavesMin === 3 && NK.defend.wavesMax === 4, 'M3-J：防御波次落值 3~4（实测 4 波）');
+  ok(NK.defend.guardHp === 60, 'M3-J：守点耐久落值 60');
+  ok(NK.capture.pointsMin === 2 && NK.capture.pointsMax === 3, 'M3-J：占领点数落值 2~3（三个 seed 均抽到 3 点）');
+  ok(NK.capture.secondsPerPoint === 12, 'M3-J：占领单点读条维持 12s（试 15s 无实测支持）');
+  ok(NK.breakthrough.timeLimitSeconds === 300, 'M3-J：突破时限落值 300s（= D1 单节点上界）');
+  // 下限护栏（负向）：低于这些值会让「正常推进」必然超时 / 必然失败。
+  ok(NK.breakthrough.timeLimitSeconds >= 180,
+    'M3-J 负向：突破时限不得低于 D1 下界 180s（否则正常推进必然超时吃低分结算）');
+  ok(NK.defend.guardHp >= 30,
+    'M3-J 负向：守点耐久不得低于 30（玩家不还手时单波敌方火力 ≈ 60 发，30 = 第一波必爆）');
+  ok(NK.capture.secondsPerPoint * NK.capture.pointsMax >= 36,
+    'M3-J 负向：三圈读条总量不得低于 36s');
+  // MS3 总门的负向判据：堆血量禁区 —— 兵种档 maxHp 必须是**纯数字倍率**，不得带 `diff` 键
+  //   （难度缩放只走 entityMults，不允许靠给某一档加难度系数来凑时长）。
+  const profiles = Object.values(RULES.enemyClassProfiles || {});
+  const isPlainNumber = (p) => typeof (p && p.maxHp) === 'number';
+  ok(profiles.length > 0 && profiles.every(isPlainNumber),
+    `M3-J 负向：enemyClassProfiles 各档 maxHp 必须是纯数字倍率、不得带 diff 键（实际 ${profiles.length} 档）`);
+  ok(!isPlainNumber({ maxHp: { base: 1, diff: 0.1 } }),
+    'M3-J 负向自证：带 diff 键的 maxHp 形态会被判红（防恒真）');
+}
+
 // ================= 2026-11-02 M3-B：节点链合成（node.kind / 突破中段 / 非战斗替换） =================
 // 设计口径 specs/combat/node-mission-types.md；关闭态零回归由 M3-A 段锁，本段验开启态语义。
 {
