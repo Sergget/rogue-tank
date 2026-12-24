@@ -1,7 +1,7 @@
 # 敌方 AI
 
 > **摘要**：敌人什么时候被激活、怎么警觉、怎么接近玩家、又怎么分工包夹——AI 决策层的全部现行口径。
-> **适用版本**：现行（2026-10-29；新增「绕障状态机」）
+> **适用版本**：现行（2026-12-24；守军 + 20s 兜底默认启用 §4.220）
 > **源自**：`docs/specs/combat.md` §5、§8.3、§13.7、§13.8（2026-10-21 拆分）
 > **相关**：[敌人强度与难度](./enemy-scaling.md) · [视野与镜头](./camera-vision.md) · [Boss 战斗](./boss-combat.md)
 
@@ -167,17 +167,17 @@
 
 **回归**：`scripts/test-ai-detour.js`（侧别种子两处实现一致 / 关停即旧语义 / 探测不挡不触发 / 承诺期不被清除 / 驻停不接管 / 绕满换侧）。
 
-## 守军语义与反冲击（P2-G，2026-11-01 落地；**默认关闭**）
+## 守军语义与反冲击（2026-12-24 起默认启用）
 
-> **状态**：代码已落地、`RULES.encounter.garrisonMode = false` + `garrisonFallbackSeconds = 0`（零回归总门）。**本文正文的「spawn 时强制 `aiEngaged=true` + 预写 `lastKnownPlayerPos`」是现行默认路径**；下面描述开关置 `true` 后的行为，**不得当现状引用**。
+> **状态**：D5 干净重测后，`RULES.encounter.garrisonMode = true` + `garrisonFallbackSeconds = 20` 已成为默认路径（§4.219/§4.220）。沿革：~~`false / 0`~~ → **`true / 20`**（2026-12-24）；显式置回 `false / 0` 仅用于旧路径与保护消失的回归对照。
 
 - **守军语义**：波次单位出生**不预写**接战信息，由 `aiTriggerDist`（按难度 700~1120）+ LoS 自然激活，或受击警觉（`alertEntity`）。玩家越龟缩越隐蔽（`camouflageDistanceMultiplier` 0.625 起），因此**必须配兜底**。
 - **反冲击前锋**：每波 `garrisonVanguard.count`（默认 2，末波强制 0）辆在防线前方 `aheadOffsetPx`（默认 260）出生、恒 `aiEngaged=true` 主动压上；计入本波编成与清波判定，复用 `maxAlivePerWave`。
-- **超时兜底**：`garrisonFallbackSeconds`（标定目标 20s，**默认 0 = 关闭**）——守军未点亮 N 秒后按 `alertEntity` 语义注入玩家方位；注入保留 `reactionAlertMul` 反应延迟，**不调用 `alertEntity`**（计时器唤醒不该比子弹打醒更快）。
-- **出口解耦**：`garrisonMode=true` 时 `nodeClearance`/`battleExitReady` 与守军未激活解耦（最后一道保险）。
+- **超时兜底**：`garrisonFallbackSeconds=20`（2026-12-24 起默认；`0` = 显式关闭对照）——守军未点亮 N 秒后按 `alertEntity` 语义注入玩家方位；注入保留 `reactionAlertMul` 反应延迟，**不调用 `alertEntity`**（计时器唤醒不该比子弹打醒更快）。
+- **出口解耦**：`garrisonMode=true` 时 `nodeClearance`/`battleExitReady` 与守军未激活解耦（最后一道保险）。**已知缺口（2026-12-24）**：解锁判据要求存活守军全部被超时兜底注入过，已经点亮的守军不满足该条件 ⇒ 「已点亮但未形成交战」时出口不会由本保险点亮（玩家仍可主动行动，非硬锁）；判据是否放宽待裁定，见 `DEVELOPMENT-batches-2026-12.md` §4.220。
 - **实测风险**：玩家静止龟缩时，纯守军语义会确定性软锁（60s 0/3 激活）；前哨车单独不足以破环，**兜底是必需项**（D 组 timeout×3）。见 §4.189 与 `PLAN.md` §2.8.3。
 - **键名唯一口径**：`RULES.encounter.garrisonMode` / `garrisonFallbackSeconds` / `garrisonVanguard`；回归 `scripts/test-garrison-fallback.js`（40+ 断言）+ `scripts/test-p2g-wiring.js`（89 断言）。
-- **2026-11-02 D2 裁定启用**，执行顺序见 `PLAN.md` §2.10（先重测、再翻开关）。
+- **2026-12-24 D2 已随 D5 后开关批启用**（§4.220）；默认 20s 兜底与 `seconds=0` 保护消失的负向断言必须同时保留。
 
 ## 相关页面
 - [敌人强度与难度](./enemy-scaling.md) — `entityMults` 与固定基准

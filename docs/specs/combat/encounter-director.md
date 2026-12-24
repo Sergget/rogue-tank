@@ -1,7 +1,7 @@
 # 遭遇导演
 
-> **摘要**：遭遇导演——3D 切片的三波编成（W1~W3）+ 正式局（standard）波次管线（波数 = 防线/防御点数、出口硬胜利、同屏上限与分批投送、守军/防御点 A/B 开关）、阶段状态机与 `RULES.encounter` 参数口径。**时长目标 = 单节点 180~300s（2026-11-02 D1 裁定）**；当前基线待重测（历史读数 24.7~41.4s / 91s / 50.5s / 280~300s 互相矛盾，见 [遭遇节奏与时长预算](./encounter-pacing.md)）。
-> **适用版本**：现行（2026-11-02；正式局管线自 2026-10-30 §4.186 起，开关态与数值沿革见「正式局扩展契约」）
+> **摘要**：3D 三波编成与正式局波次管线、防御点/守军默认路径、阶段机及 `RULES.encounter` 参数口径。D2/D3 默认路径中位 128.4s，180~300s 目标未达标。
+> **适用版本**：现行（2026-12-24；D5 基线 §4.219，D2/D3 默认启用 §4.220）
 > **源自**：2026-10-28 G1「完整 3～5 分钟遭遇」新增；`docs/specs/combat.md` §19（新建）
 > **相关**：[遭遇节奏与时长预算](./encounter-pacing.md) · [敌方 AI](./enemy-ai.md) · [友军指挥与战术协同](./ally-command.md) · [浏览器测试链](../editor/browser-tests.md) · [渲染路线](../map/rendering-roadmap.md)
 
@@ -110,34 +110,34 @@ bearing 口径：世界坐标弧度角（y 向下），`0` = 正东(+x)，`+π/2
   - **数值沿革（2026-11-02 订正）**：~~`maxAlivePerWave=4`~~ → **`maxAlivePerWave=8`**（`maxPerWave` 同步 6→8）。依据：12 辆同屏压测 §4.194（8 敌 + 2 友 + 1 玩家全层 PASS，1080p EMA 16.62ms、4→8 敌边际成本 ≈0）+ 用户 2026-11-01 裁定「1+2」落地（§4.195）。关系不变式 `maxAlivePerWave ≤ maxPerWave` 由 `test-encounter` ⑯d 锁住。**现行唯一口径 = `js/tank_rules.js` 的 `RULES.encounter.standardScale`**（当前 `{ maxPerWave: 8, maxPerNode: 24, maxAlivePerWave: 8 }`）。
   - **2026-11-02 用户裁定 D4**：同屏活体上限改为**按难度分档**（低难度回收、高难度维持 8）；分档值待 MS3 校准，标 `[PLACEHOLDER]`。
 
-### 正式局开关态（2026-11-02 补记，**默认全关**）
+### 正式局开关态（2026-12-24：D2/D3 已启用，节点任务类型仍关闭）
 
-以下两组机制**代码已落地、默认关闭**，属「A/B 开关」而非现行行为；文档不得把它们写成现状：
+D5 干净重测完成后，守军 + 反冲击与防御点已同批成为默认路径（§4.219/§4.220）；节点任务类型仍保持默认关闭。
 
-| 键 | 默认值 | 已落地批次 | 开启后的行为 |
+| 键 | 默认值 | 已落地批次 | 默认行为 |
 |---|---|---|---|
-| `RULES.nodeMap.defensePoints.enabled` | **`false`** | E1/E3 §4.190、E2 §4.192 | 防线 → **防御点**：点位在 covers 之前选址、墙/工事围绕点生成、波数 = 点数（4~5），逐个拔点 |
-| `RULES.encounter.garrisonMode` | **`false`** | §4.189 | 守军语义：出生不预写 `aiEngaged`/`lastKnownPlayerPos`，靠 `aiTriggerDist` + LoS 自然激活；每波 1~2 辆**反冲击前锋**仍主动压上 |
-| `RULES.encounter.garrisonFallbackSeconds` | **`0`（关闭）** | §4.189 | 守军超时兜底：未点亮 N 秒后注入玩家方位（标定目标 20s，**不是默认值**） |
+| `RULES.nodeMap.defensePoints.enabled` | **`true`** | E1/E3 §4.190、E2 §4.192；启用 §4.220 | 防线 → **防御点**：点位在 covers 之前选址、墙/工事围绕点生成、波数 = 点数（4~5），逐个拔点 |
+| `RULES.encounter.garrisonMode` | **`true`** | §4.189；启用 §4.220 | 守军出生不预写 `aiEngaged`/`lastKnownPlayerPos`，靠 `aiTriggerDist` + LoS 自然激活；每波 1~2 辆**反冲击前锋**仍主动压上 |
+| `RULES.encounter.garrisonFallbackSeconds` | **`20`** | §4.189；启用 §4.220 | 守军未点亮 20s 后注入玩家方位；`0` 是显式关闭的负向对照，不是默认值 |
 | `RULES.encounter.garrisonVanguard` | `{ count: 2, aheadOffsetPx: 260 }` | §4.189 | 前锋数量与前出距离（末波强制 0） |
 | `RULES.nodeKinds.enabled` + 各分型 `enabled` | **全 `false`** | M3-A~H §4.203~§4.210 | 节点任务类型（歼灭/防御/占领/突破/商店/补给/事件）、类型胜利条件与类型奖励；`false` 时 `node.kind` 不存在 |
 
-`garrisonMode=false` / `defensePoints.enabled=false` 时页面走现行路径，逐字段零回归（`test-p2g-wiring.js` 89 断言、`test-e2-defense-point-waves.js` 115 断言各自锁死）。**2026-11-02 用户裁定 D2/D3 = 启用**，执行顺序按 D5：契约层 → 干净重测 → 同批翻开关 → 再校准（见 `PLAN.md` §2.10）。
+**沿革**：D2/D3 三值由 ~~`false / 0 / false`~~ → **`true / 20 / true`**（2026-12-24 §4.220）。显式置回 `garrisonMode=false`、`defensePoints.enabled=false` 仍走旧防线迎击路径；`garrisonFallbackSeconds=0` 时超时保护必须消失。关闭态由 `test-p2g-wiring.js`、`test-defense-points.js` 与 `test-e2-defense-point-waves.js` 显式构造，不依赖默认值。
 
 ## 三条关键机制与反面教训
 
-### 1. 进攻意志必须强制写入
+### 1. 前锋进攻意志必须强制写入（守军走激活与兜底）
 
 `js/tank_ai.js` 的敌人激活门控要求「距离 ≤ `RULES.ai.triggerDistBase`(700) **且**有 LoS」才置 `aiEngaged = true`，未激活时只做 patrol 原地微摆。
 
-因此页面在收到 `spawn` 时必须：
+2026-12-24 起默认守军**不预写**接战信息，靠自然激活、受击警觉与 20s 超时兜底三层通道；以下强制写入只适用于**反冲击前锋**，以及显式 `garrisonMode=false` 的旧迎击回退路径：
 
 ```js
-e.aiEngaged = true;                              // 进攻意志（必写）
+e.aiEngaged = true;                              // 前锋进攻意志（必写）
 e.lastKnownPlayerPos = { x: player.x, y: player.y };  // 首帧就给一次方位
 ```
 
-并在随后每条 `intel` 事件（间隔 `intelInterval`）对所有存活波次敌人重刷 `lastKnownPlayerPos`。**不写这两处的后果是玩家龟缩即成无限局**——敌人永远走不到触发距离。
+随后每条 `intel` 事件（间隔 `intelInterval`）对存活波次敌人重刷 `lastKnownPlayerPos`。**前锋不写这两处、或守军没有超时兜底，都会让玩家龟缩成为无限局**——敌人永远走不到触发距离。
 
 ### 2. 入场反应延迟（`entryReactSeconds`）
 

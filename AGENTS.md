@@ -222,6 +222,8 @@
 
 ### 3.6 多 Agent 写域纪律（2026-10-19 起）
 
+**必要时使用子代理。**
+
 本项目的角色与写域**唯一权威是 `.claude/skills/rogue-tank-roles/SKILL.md`**（索引）+ `.claude/agents/role-*.md`（6 个 subagent：combat / mapgen / systems / content / render-fx / verify-docs）。
 
 > **历史沿革**：2026-09-13 起曾用 `.dsh/agents/*.md` 定义 14 个 specialist；2026-10-19 收敛为 `.dsh/skills/` 下 6 张角色卡 + 1 份索引；**2026-10-27 迁移到 Claude Code 原生结构**——角色卡转为 `.claude/agents/role-*.md`（subagent，可用 `Agent` 工具的 `subagent_type` 直接派发），流程类 skill 保留在 `.claude/skills/`（`rogue-tank-roles` / `doc-workflow` / `sandbox-verify` / `shared-module-dev` / `test-runner`），`.dsh/` 已删除。不要再按 `@tank-combat`、`/task {agent:...}` 这类旧用法操作。
@@ -260,8 +262,8 @@
 | 链 | 沙箱 workspace-write | 权限放宽后 |
 |---|---|---|
 | `npm run check`（语法 + tsc） | ✅ 全绿 | ✅ |
-| `npm test`（86 个 `test-*.js` + `validate-content.js` = 87 项登记，2026-11-02 实测；含 `scripts/test-perf.js` 68 条断言） | ⚠️ **86 通过 / 1 失败**：唯一失败项 `scripts/test-asset-pipeline.js` 用 `spawnSync` **捕获**子进程输出（`tools/dump-cover-refs.mjs --check`、`covers-anchor-check.py`），管道 stdio 在 workspace-write 下报 EPERM、退出码为 `null`（已用 `node -e` 最小复现直接证明）。`run-tests.js` 自身已改文件句柄重定向故不依赖管道 | ✅ **87 通过 / 0 失败** |
-| `npm run test:browser`（九链） | ⚠️ 报 `spawn EPERM`（命名管道被禁）并输出 `INCONCLUSIVE` + 退出码 86 | ✅ 全绿 |
+| `npm test`（87 个 `test-*.js` + `validate-content.js` = 88 项登记，2026-12-24 实测；含 `scripts/test-perf.js` 68 条断言） | ⚠️ **86 通过 / 1 失败**（87 项时实测）：唯一失败项 `scripts/test-asset-pipeline.js` 用 `spawnSync` **捕获**子进程输出（`tools/dump-cover-refs.mjs --check`、`covers-anchor-check.py`），管道 stdio 在 workspace-write 下报 EPERM、退出码为 `null`（已用 `node -e` 最小复现直接证明）。`run-tests.js` 自身已改文件句柄重定向故不依赖管道 | ✅ **88 通过 / 0 失败**（2026-12-24） |
+| `npm run test:browser`（九链） | ⚠️ 报 `spawn EPERM`（命名管道被禁）并输出 `INCONCLUSIVE` + 退出码 86 | ✅ 九链全绿（2026-12-24 实测；r4 A1 与友军链 target-lost 两条长帧抖动断言已于 §4.218 改条件等待） |
 
 **不要把 `INCONCLUSIVE`/86 当成代码失败**；它明确表示环境未放开。历史上该噪音被误读为「浏览器链坏了」，导致多轮无效排查。
 
@@ -284,7 +286,7 @@
 ## 5. 当前状态与下一步（不在此维护清单，只给指针）
 
 - **当前状态、批次史、长期债务**：见 `docs/DEVELOPMENT.md` §3（唯一维护点）。
-- **待办与排期**：见 `docs/PLAN.md`。**`PLAN.md` 只存未完成项**——已完成批次一律删除并归档，不在其中保留完成情况记录。当前内容：**现行路线是 §2.7 的「路线 C（MS1~MS5）」**——R0 地基 / A0 命令闭环 / R1 3D 切片 / G1 机制面（§4.147~§4.156）均已完成；**MS1 已收口（§4.177）、MS2 已收口（§4.180/§4.181）**，**下一阶段 = MS3「内容量落地与校准」**；**M3-A~M3-H 已落地（§4.203~§4.210，契约层/节点链/奖励/正名/防御/占领/突破/非战斗路由，全部开关默认 `false`）**，**M3-J 结构批已落地（§4.212：类型专属地图几何 + 敌方目标欲望，「各类型只是改名」已解）**，**下一步 = M3-J 数值校准**。批次链与完成门见 §2.7 / §2.8.6.1，**2026-11-02 用户裁定 D1~D7 的执行顺序与门禁见 §2.10**（D1 单节点时长锚定 180~300s；D2/D3 守军+反冲击与防御点同批启用；D4 同屏上限按难度分档；D5 先契约层再校准；D6 车库固化排在 MS3 之后、M2 之前；D7 MS4 立即开跑）。其余：**友军指挥**（§3，单机三命令，排除多人；A1/A2 按 §2.7 明确不做）+ **车库武器固化**（PLAN §1 第 6 行，**已裁定、未排期**，设计已落 `specs/combat/weapon-binding.md` 与 `specs/editor/designer-weapon-config.md`，标「设计预留」）+ **既有远期模块**（§4）+ **分阶段 Steam 清单**（§5）。2026-10-24 用户反馈批次（AA-a §4.132 / AA-b §4.136 / AA-c §4.137 / AA-d §4.130）已全部关账，整节原文于 2026-10-27 归档至 `docs/archive/2026-10.md`；渲染现行规划归 `docs/specs/map/rendering-roadmap.md`，不再以伪 3D 路线 A 为最终方向。
+- **待办与排期**：见 `docs/PLAN.md`。**`PLAN.md` 只存未完成项**——已完成批次一律删除并归档，不在其中保留完成情况记录。当前内容：**现行路线是 §2.7 的「路线 C（MS1~MS5）」**——R0 地基 / A0 命令闭环 / R1 3D 切片 / G1 机制面（§4.147~§4.156）均已完成；**MS1 已收口（§4.177）、MS2 已收口（§4.180/§4.181）**，**下一阶段 = MS3「内容量落地与校准」**；**M3-A~M3-H 已落地（§4.203~§4.210，契约层/节点链/奖励/正名/防御/占领/突破/非战斗路由，全部开关默认 `false`）**，**M3-J 结构批已落地（§4.212：类型专属地图几何 + 敌方目标欲望，「各类型只是改名」已解）**。**2026-12-24：D5 干净重测（§4.219）与 D2/D3 同批启用（§4.220）已完成**——守军 + 20s 兜底 + 防御点为默认路径，正式局三 seed 中位 128.4s，仍低于 D1 的 180s。**下一步 = D4 同屏上限分档标定 → 内容量校准 → M3-J 类型参数校准**。批次链与完成门见 §2.7 / §2.8.6.1，**2026-11-02 用户裁定 D1~D7 的执行顺序与门禁见 §2.10**（D1 单节点时长锚定 180~300s；D2/D3 守军+反冲击与防御点同批启用；D4 同屏上限按难度分档；D5 先契约层再校准；D6 车库固化排在 MS3 之后、M2 之前；D7 MS4 立即开跑）。其余：**友军指挥**（§3，单机三命令，排除多人；A1/A2 按 §2.7 明确不做）+ **车库武器固化**（PLAN §1 第 6 行，**已裁定、未排期**，设计已落 `specs/combat/weapon-binding.md` 与 `specs/editor/designer-weapon-config.md`，标「设计预留」）+ **既有远期模块**（§4）+ **分阶段 Steam 清单**（§5）。2026-10-24 用户反馈批次（AA-a §4.132 / AA-b §4.136 / AA-c §4.137 / AA-d §4.130）已全部关账，整节原文于 2026-10-27 归档至 `docs/archive/2026-10.md`；渲染现行规划归 `docs/specs/map/rendering-roadmap.md`，不再以伪 3D 路线 A 为最终方向。
 - **查系统现行口径**：先读 `docs/specs/<卷>/index.md`（卷首页导航），再进具体主题页。五卷（combat / map / cards / boss / editor）目录共 **78 个 `.md`（68 主题页 + 5 index + 5 changelog，2026-11-01 实测；其中 6 页整页标「设计预留」——**不得当现行口径引用**）**，每卷有 `index.md` + 主题页 + `changelog.md`。**不要直接读 `docs/specs/<卷>.md` 当正文**——那是 §N 兼容索引页（只放摘要 + 详见链接）。历史沿革看 `<卷>/changelog.md`。**specs 章节编号是外部契约，禁止重排**（见 §2.1）；改 specs 必读 `docs/WIKI-STYLE.md` 与 §2.3。
-- **待处理问题**：见 `docs/ISSUES.md`。**存量仅 1 条：#AB10**（遭遇时长内容量，规格已定 §4.159；波次导演已于 §4.180 进正式局，数值校准归 MS3）。#AB1~#AB9/#AB13/#AB14/#AB17/#AC2/#AC3/#AC4 已于 2026-11-02 走完 4 步生命周期归档（`docs/archive/2026-11.md`）；#AB11/#AB11b/#AB12/#AB18/#AC1 已于 2026-10-29 关账（§4.171~§4.178）。2026-10-24 用户反馈批次（AA-a~AA-d）已全部关账（§4.130/§4.132/§4.136/§4.137）；历史已核实问题见 `docs/ARCHIVE.md` 索引。
+- **待处理问题**：见 `docs/ISSUES.md`。**存量 2 条：#AB10**（遭遇时长内容量，规格已定 §4.159；波次导演已于 §4.180 进正式局，数值校准归 MS3）**与 #AB19**（守军默认启用后出口解锁判据的缺口，2026-12-24 §4.220 复查入册，待裁定）。#AB1~#AB9/#AB13/#AB14/#AB17/#AC2/#AC3/#AC4 已于 2026-11-02 走完 4 步生命周期归档（`docs/archive/2026-11.md`）；#AB11/#AB11b/#AB12/#AB18/#AC1 已于 2026-10-29 关账（§4.171~§4.178）。2026-10-24 用户反馈批次（AA-a~AA-d）已全部关账（§4.130/§4.132/§4.136/§4.137）；历史已核实问题见 `docs/ARCHIVE.md` 索引。
 - **历史已完成条目**：`docs/ARCHIVE.md` 索引表（按日期升序）→ `docs/archive/<yyyy-mm>.md` 分卷正文（严禁全文读取）。

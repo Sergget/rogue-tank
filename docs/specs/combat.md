@@ -450,7 +450,7 @@
 
 ## 19. 遭遇导演（2026-10-28 G1 完整 3～5 分钟遭遇，现行口径）
 
-> 三波遭遇导演（W1 侦察分队 / W2 分进合击 / W3 装甲合围）+ `telegraph→wave→breather→victory/defeat` 阶段机 + 七类事件契约；参数唯一口径 `RULES.encounter`（`js/tank_rules.js`），纯逻辑层 `js/tank_encounter.js` 只发事件不写实体。**三条必守**：波次敌人强制 `aiEngaged=true` 并按 `intelInterval` 刷新方位（否则龟缩成无限局）、写入场反应延迟（否则出场即齐射）、方位回退后必须写回 bearing（否则 HUD 骗玩家）。`playerHpScale` / `enemyDamageScale` / `entryReactSeconds` 是**切片专用演示缩放，正式战斗不读**。
+> 三波遭遇导演（W1 侦察分队 / W2 分进合击 / W3 装甲合围）+ `telegraph→wave→breather→victory/defeat` 阶段机 + 七类事件契约；参数唯一口径 `RULES.encounter`（`js/tank_rules.js`），纯逻辑层 `js/tank_encounter.js` 只发事件不写实体。**三条必守**：反冲击前锋与旧迎击回退路径强制 `aiEngaged=true` 并刷新方位，默认守军则靠自然激活/受击警觉/20s 兜底；写入场反应延迟；方位回退后写回 bearing。正式标准局另走 `lines` 的 `lineHold` 推进节拍。`playerHpScale` / `enemyDamageScale` / `entryReactSeconds` 是**切片专用演示缩放，正式战斗不读**。
 
 **详见**：[遭遇导演](./combat/encounter-director.md)
 

@@ -13,6 +13,7 @@
 - 📘 [2026年09月历史归档 (docs/archive/2026-09.md)](archive/2026-09.md)
 - 📘 [2026年10月历史归档 (docs/archive/2026-10.md)](archive/2026-10.md)
 - 📘 [2026年11月历史归档 (docs/archive/2026-11.md)](archive/2026-11.md)
+- 📘 [2026年12月历史归档 (docs/archive/2026-12.md)](archive/2026-12.md)
 
 ---
 
@@ -197,3 +198,5 @@
 | 2026-10-29 | `docs/ISSUES.md` **#AB18** 关账（hull-down 条件降档路线 ② 落地 §4.176：静止+未开火 ⇒ 车体口径，`test-hull-down` 13 断言，480px 同灌木移动/静止分化） | **已完成（条目归档）**：`_hullDownTargetZ` 四消费点、判据复用 camo 函数不另立口径、Boss 豁免、弹道侧零改动；门①不回退 | `DEVELOPMENT-batches-2026-10.md` §4.176 · `specs/map/vision-stealth-3d-compat.md` · `archive/2026-10.md` |
 | 2026-10-29 | `docs/ISSUES.md` **#AC1** 关账（成长曲线后段塌陷 §4.178：用户裁定「降低后续节点曲线」——`entityMults` 高难度端 maxHp 1.8→1.5 / damage 1.35→1.2 / reload 0.82→0.88 / armorAll 1.3→1.15，末节点均值 0.82→**1.13**；审计 1v1 不为友军修口径，友军选车留 `PLAN §4.1b`） | **已完成（条目归档）**：低难度端零动 ⇒ 前期零漂移；MS1 门不回退；mobility 0.72 属审计低估机动流的可接受区间 | `DEVELOPMENT-batches-2026-10.md` §4.178 · `specs/combat/enemy-scaling.md` · `archive/2026-10.md` |
 | 2026-11-02 | `docs/ISSUES.md` **#AC2/#AC3/#AC4 + #AB1~#AB9/#AB13/#AB14/#AB17**（15 条） | 2026-11-02 文档收口一次性关账：均为 MS1/MS2 与 P2-G/E 批次期间修复并验证的条目；结论见 `DEVELOPMENT-batches-2026-10/11.md` 的 §4.157~§4.201 与对应 specs 主题页 | **已修复并验证（#AC2 附「地图侧生成期可达性断言/重滚未排期」残余注记）**；原文见 `archive/2026-11.md` |
+| 2026-12-24 | `docs/PLAN.md` §2.10 序 3（D5 干净重测） | 修复后探针三 seed 全部 victory，唯一正式局基线 = 153.5 / 119.5 / 137.5s（中位 137.5s），守军/防御点开关态已记录 | **已完成 D5；MS3 时长门仍未达标，#AB10 保持开放**；结论见 §4.219，原文见 `archive/2026-12.md` |
+| 2026-12-24 | `docs/PLAN.md` §2.10 序 4（D2/D3 同批翻开关） | `garrisonMode=true` / `garrisonFallbackSeconds=20` / `defensePoints.enabled=true` 成为默认路径；同口径三 seed 复测 100.1 / 128.4 / 144.4s，全部 victory、无软锁 | **已完成开关批；时长门仍未达标，#AB10 保持开放**；结论见 §4.220，原文见 `archive/2026-12.md` |
