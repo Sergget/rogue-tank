@@ -150,7 +150,7 @@ function polyToWorld(spec, cx, cy, angle) {
  * 炮塔按 `turretPivotOffset` 放置，炮管直接用 `gunRoot → gunTip`（与二维弹道同源）。
  * 另外加履带、前装甲板、尾部格栅与车头箭头，保证车头/车尾一眼可辨。
  * @param {any} t 实体
- * @param {{hullPoly?:Function, turretPoly?:Function, gunRoot?:Function, gunTip?:Function}} [fns]
+ * @param {{hullPoly?:Function, turretPoly?:Function, gunRoot?:Function, gunTip?:Function, muzzlePoint?:Function}} [fns]
  */
 function buildTankMesh(t, fns) {
   const f = fns || {};
@@ -158,6 +158,9 @@ function buildTankMesh(t, fns) {
   const turretFn = f.turretPoly || (typeof turretPoly === 'function' ? turretPoly : null);
   const gunRootFn = f.gunRoot || (typeof gunRoot === 'function' ? gunRoot : null);
   const gunTipFn = f.gunTip || (typeof gunTip === 'function' ? gunTip : null);
+  // §4.226 炮口锚点：调用方没显式注入 gunTip 时用 muzzlePoint（无锚点原样返回 gunTip）。
+  const muzzleFn = f.muzzlePoint || (typeof muzzlePoint === 'function' ? muzzlePoint : null);
+  const tipFn = (!f.gunTip && muzzleFn) ? muzzleFn : gunTipFn;
   const b = createMeshBuilder();
   if (!hullFn) return b.data;
 
@@ -199,8 +202,8 @@ function buildTankMesh(t, fns) {
   if (turret && turret.length >= 3) b.extrude(turret, 26, 16, tint(base, 1.15));
 
   // 炮管：gunRoot → gunTip 的世界坐标（与二维弹道完全一致）
-  if (gunRootFn && gunTipFn) {
-    const gr = gunRootFn(t), gt = gunTipFn(t);
+  if (gunRootFn && tipFn) {
+    const gr = gunRootFn(t), gt = tipFn(t);
     const dx = gt.x - gr.x, dy = gt.y - gr.y;
     const len = Math.hypot(dx, dy) || 1;
     const ang = Math.atan2(dy, dx);

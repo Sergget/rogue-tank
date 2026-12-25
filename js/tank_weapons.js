@@ -154,6 +154,15 @@ function _secondaryTurretPoseFn() {
   return function () { return null; };
 }
 
+// §4.226 副武器锚点：实体带 `secondaryWeaponAnchor`（applyTankConfig 挂的）且全局有
+//   `secondaryAnchorOrigin`（tank_geometry.js）时返回锚点世界坐标 `{x, y, rootX, rootY}`，否则 null
+//   ⇒ 调用方回退现行起点。aimAngle 只给自动塔用（发射点绕安装点按当前副塔角旋转）。
+function _secAnchor(t, aimAngle) {
+  if (!t || !t.secondaryWeaponAnchor) return null;
+  const g = (typeof globalThis !== 'undefined') ? globalThis : null;
+  return (g && typeof g.secondaryAnchorOrigin === 'function') ? g.secondaryAnchorOrigin(t, aimAngle) : null;
+}
+
 // 阶段六 6.2：副炮塔（secondary turret）自主开火循环（机制验证，Boss 侧先行）。
 // 行为：自动索敌最近敌人（复用 nearestEnemyTo），独立炮塔角 secondaryTurretAngle 向目标转向，
 // 独立装填计时 secondaryReloadT，射速/穿深/伤害/散布全部读主炮对应值 × WEAPON_DEFAULTS 削弱系数。
@@ -245,7 +254,10 @@ function updateSecondaryTurret(t, dt, ctx) {
   if (Math.abs(diff) > aimTol) return false;   // 尚未对准：只转不打
 
   // 炮管掩体贯穿判定（复用主炮同款：barrelCovers solid → 截停计装填）
-  const rootP = gunRoot(t), tipP = gunTip(t);
+  // §4.226：无副炮塔位姿时回退的「主炮口」也走炮口锚点（无锚点时 muzzlePoint 原样返回 gunTip）。
+  const rootP = gunRoot(t);
+  const muzzlePoint = c.muzzlePoint || (c.gunTip ? null : ((typeof globalThis !== 'undefined' && globalThis.muzzlePoint) || null));
+  const tipP = muzzlePoint ? muzzlePoint(t) : gunTip(t);
   // #U42（2026-10-19 用户反馈「副炮塔似乎没有效果」）：**弹道起点必须来自副炮塔本身**。
   //   旧实现直接复用主炮的 gunRoot/gunTip ⇒ 子弹与炮口特效都从**主炮口**飞出，与主炮
   //   完全无法区分（实测 tip 与主炮 gunTip 逐位相同），玩家看到的就是「多了个装饰、没多一门炮」。
@@ -269,6 +281,10 @@ function updateSecondaryTurret(t, dt, ctx) {
     const my = wy + Math.sin(secPoseRaw.angle) * (secPoseRaw.barrelLen + secPoseRaw.radius * 0.6);
     secMuzzle = { x: mx, y: my, rootX: wx, rootY: wy };
   }
+  // §4.226 副武器锚点：配置了 mount / muzzleAnchor 时弹道与特效起点跟随锚点（自动塔绕安装点旋转，
+  //   发射点按当前副塔角旋转）；未配置 ⇒ 现行位姿 / 主炮口回退一字不变。
+  const secAnchor = _secAnchor(t, t.secondaryTurretAngle);
+  if (secAnchor) secMuzzle = { x: secAnchor.x, y: secAnchor.y, rootX: secAnchor.rootX, rootY: secAnchor.rootY };
   const muzzleX = secMuzzle ? secMuzzle.x : tipP.x;
   const muzzleY = secMuzzle ? secMuzzle.y : tipP.y;
   let solid = null;
@@ -450,7 +466,9 @@ function fireRocketOne(t, ctx, cfg, angle) {
   const gunTip = c.gunTip || (typeof globalThis !== 'undefined' && globalThis.gunTip) || (function(u){ return {x: u.x + Math.cos(u.turretAngle||0)*30, y: u.y + Math.sin(u.turretAngle||0)*30}; });
   const computeAmmoConfig = c.computeAmmoConfig || (typeof globalThis !== 'undefined' && globalThis.computeAmmoConfig) || null;
   const R = c.RULES || c.rules || (typeof globalThis !== 'undefined' && globalThis.RULES) || {};
-  const tipP = gunTip(t);
+  // §4.226：配置了副武器锚点时从锚点发射，否则仍是主炮口。
+  const rocketAnchor = _secAnchor(t);
+  const tipP = rocketAnchor ? { x: rocketAnchor.x, y: rocketAnchor.y } : gunTip(t);
   const heatKey = getEffectiveHeatAmmoKey(t);
   const heatAmmoCfg = computeAmmoConfig ? computeAmmoConfig(t, heatKey) : ((R.ammoTypes && R.ammoTypes[heatKey]) || (R.ammoTypes && R.ammoTypes.he) || { dmg: 1, pen: 1 });
   const baseDmg = (typeof cfg.damage === 'number') ? cfg.damage : 35;
@@ -553,7 +571,11 @@ function fireActiveSecondary(t, ctx, targetPos) {
   const computeAmmoConfig = c.computeAmmoConfig || (typeof globalThis !== 'undefined' && globalThis.computeAmmoConfig) || null;
   const R = c.RULES || c.rules || (typeof globalThis !== 'undefined' && globalThis.RULES) || {};
 
-  const rootP = gunRoot(t), tipP = gunTip(t);
+  const rootP = gunRoot(t);
+  // §4.226：手动型副武器（mortar / missile / missile_wire / rocket / mine_layer）配置了副武器锚点时
+  //   从锚点发射，否则仍是主炮口。
+  const activeAnchor = _secAnchor(t);
+  const tipP = activeAnchor ? { x: activeAnchor.x, y: activeAnchor.y } : gunTip(t);
   const target = targetPos || nearestEnemyTo(t) || { x: t.x + Math.cos(t.turretAngle || 0) * 300, y: t.y + Math.sin(t.turretAngle || 0) * 300 };
 
   switch (w.type) {

@@ -378,6 +378,7 @@
 
 <script src="js/tank_rules.js"></script>
 <script src="js/tank_utils.js"></script>
+<script src="js/tank_schema.js"></script>
   <script src="js/tank_geometry.js"></script>
   <script src="js/tank_halfgeom.js"></script>
   <script src="js/tank_model.js"></script>
@@ -1402,6 +1403,7 @@ function update(dt){
     COVER_TIERS,
     nearestEnemyTo,
     gunTip,
+    muzzlePoint,   // §4.226：炮口锚点（无锚点时原样返回 gunTip）
     gunRoot,
     raycastTank,
     aimPartPreference,
@@ -1875,7 +1877,7 @@ function draw(){
   drawDmgTexts(ctx);
 
   // ---- aim line + dispersion cones ----
-  const gp = gunTip(player);
+  const gp = muzzlePoint(player);
   const aimA = player.turretAngle;
   const aimU = Math.cos(aimA), aimV = Math.sin(aimA);
 

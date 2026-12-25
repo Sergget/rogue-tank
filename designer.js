@@ -92,6 +92,11 @@ let turretType = 'rotating';   // 'rotating' | 'fixed' → 导出 hasTurret:fals
 let primaryMode = 'direct';    // 'direct' | 'howitzer' → 导出 weapons.secondary 仅当 howitzer
 let barrelCount = 1;           // 1 | 2 → 导出 barrel.count / barrel.gap 仅当 2
 let barrelGap = 3.7;           // 双管间距（px，模型单位）
+// 车库武器固化 · 第二批（2026-12-25 §4.225）：外部契约字段的面板状态。
+//   availability 缺省全 true（导出时不写键）；锚点每个字段 null = 不写该键。
+//   读写一律经 tank_schema.js 的纯函数（normalize* / *ForExport），本页不自己拼契约键名。
+let availability = { player: true, ally: true, enemy: true };
+let weaponAnchors = emptyWeaponAnchors();
 // 部件可见性开关（纯编辑辅助，不写入任何导出/JSON）：隐藏的部件不渲染、不参与画布命中
 let partVisible = { hull: true, turret: true };
 // 内部模块判定区叠加显示（只读可视化，不写入任何导出/JSON）
@@ -1243,6 +1248,8 @@ function _getAppearance(){
 }
 // 同步 UI 控件到 state.appearance（载入坦克时调用）
 function _syncAppearanceUI(){
+  _syncAvailabilityUI();
+  _syncWeaponAnchorUI();
   const app = _getAppearance();
   // #3（2026-10-15）：cupola 改为列表 UI
   _renderCupolaList();
@@ -1275,7 +1282,148 @@ function _appearanceForSave(){
   if(cfg && (cfg.style || cfg.dx || cfg.dy)){
     out.engineDeck = { style: cfg.style || '', dx: cfg.dx || 0, dy: cfg.dy || 0 };
   }
+  // 武器锚点（§4.225）：返回值已是「要并入 appearance 的块」，一个字段都没设时为 null、不写任何键
+  Object.assign(out, weaponAnchorsForExport(weaponAnchors, app));
   return Object.keys(out).length ? out : null;
+}
+
+// ================= 契约字段面板：availability 三勾选框 + 武器锚点（§4.225） =================
+// 面板只维护 availability / weaponAnchors 两个状态对象；导出走 tank_schema.js 的纯函数，
+// 入库前再过一遍 validateTank（见 saveToTankList）——本页不自己拼契约键名。
+
+// 契约字段导出：availability 全 true 时不写键（返回空对象，展开后无痕）。
+function _contractForSave(){
+  const av = availabilityForExport(availability);
+  return av ? { availability: av } : {};
+}
+
+function _syncAvailabilityUI(){
+  AVAILABILITY_KEYS.forEach(k=>{
+    const el = document.getElementById(`avail-${k}`);
+    if(el) el.checked = availability[k];
+  });
+}
+AVAILABILITY_KEYS.forEach(k=>{
+  const el = document.getElementById(`avail-${k}`);
+  if(!el) return;
+  el.addEventListener('change', e=>{
+    availability[k] = !!e.target.checked;
+    pushHint(`availability.${k} = ${availability[k]}（三个全勾时不写 availability 键）`, 2600);
+  });
+});
+
+// 炮口尖端（炮塔局部）：与 drawDesignerBarrel 同口径——根部在炮塔前缘与 y=0 的交点，长度 = turLen × len%
+function _barrelTipLocal(){
+  const { turLen } = turretBBox();
+  return [ +(turretFrontX() + turLen * (state.barrel.len / 100)).toFixed(2), 0 ];
+}
+
+// 锚点控件绑定：勾选框 = 该字段是否导出；勾上时用 defaultFn 给初值，坐标框改完即写状态。
+// 坐标框填了非数字 → 恢复上一个有效值（状态里永远是有限数字，导出必然过 validateTank）。
+const _anchorSyncs = [];
+function _bindAnchorPoint(onId, xId, yId, key, defaultFn, label){
+  const onEl = document.getElementById(onId), xEl = document.getElementById(xId), yEl = document.getElementById(yId);
+  if(!onEl || !xEl || !yEl) return;
+  const sync = ()=>{
+    const v = weaponAnchors[key];
+    onEl.checked = !!v;
+    xEl.disabled = yEl.disabled = !v;
+    xEl.value = v ? v[0] : '';
+    yEl.value = v ? v[1] : '';
+  };
+  onEl.addEventListener('change', e=>{
+    weaponAnchors[key] = e.target.checked ? defaultFn() : null;
+    sync(); render();
+    pushHint(e.target.checked ? `${label}：已启用，导出时写入` : `${label}：已关闭，导出时不写该字段`, 2400);
+  });
+  const onEdit = ()=>{
+    const x = parseFloat(xEl.value), y = parseFloat(yEl.value);
+    if(!isFinite(x) || !isFinite(y)){ sync(); pushHint(`${label}：坐标必须是数字，已恢复上一个有效值`, 2600); return; }
+    weaponAnchors[key] = [x, y];
+    render();
+  };
+  xEl.addEventListener('change', onEdit);
+  yEl.addEventListener('change', onEdit);
+  _anchorSyncs.push(sync);
+}
+// 单值锚点（朝向）：显示与输入用角度，状态与导出用弧度；用户没动过的值原样保留（不因显示取整而漂移）。
+function _bindAnchorNumber(onId, inputId, key, toDisplay, fromDisplay, defaultFn, label){
+  const onEl = document.getElementById(onId), el = document.getElementById(inputId);
+  if(!onEl || !el) return;
+  const sync = ()=>{
+    const v = weaponAnchors[key];
+    onEl.checked = v !== null;
+    el.disabled = v === null;
+    el.value = v === null ? '' : toDisplay(v);
+  };
+  onEl.addEventListener('change', e=>{
+    weaponAnchors[key] = e.target.checked ? defaultFn() : null;
+    sync(); render();
+    pushHint(e.target.checked ? `${label}：已启用，导出时写入` : `${label}：已关闭，导出时不写该字段`, 2400);
+  });
+  el.addEventListener('change', e=>{
+    const v = fromDisplay(e.target.value);
+    if(v === null){ sync(); pushHint(`${label}：必须是数字，已恢复上一个有效值`, 2600); return; }
+    weaponAnchors[key] = v;
+    render();
+  });
+  _anchorSyncs.push(sync);
+}
+const RAD2DEG = 180 / Math.PI;
+function _degToRad(s){
+  const d = parseFloat(s);
+  return isFinite(d) ? d / RAD2DEG : null;
+}
+_bindAnchorPoint('waPrimaryOn', 'waPrimaryX', 'waPrimaryY', 'primaryMuzzle', _barrelTipLocal, '主炮炮口锚点');
+_bindAnchorPoint('waSecMountOn', 'waSecMountX', 'waSecMountY', 'secondaryMount', () => [0, 0], '副武器安装点');
+_bindAnchorNumber('waSecAngleOn', 'waSecAngle', 'secondaryAngle', v => +(v * RAD2DEG).toFixed(2), _degToRad, () => 0, '副武器朝向');
+_bindAnchorPoint('waSecMuzzleOn', 'waSecMuzzleX', 'waSecMuzzleY', 'secondaryMuzzle', () => [0, 0], '副武器发射点');
+{
+  const tipBtn = document.getElementById('waPrimaryTipBtn');
+  if(tipBtn) tipBtn.addEventListener('click', ()=>{
+    weaponAnchors.primaryMuzzle = _barrelTipLocal();
+    _syncWeaponAnchorUI(); render();
+    pushHint('主炮炮口锚点 = 当前炮管尖端（炮塔局部坐标）', 2400);
+  });
+}
+function _syncWeaponAnchorUI(){ _anchorSyncs.forEach(fn=>fn()); }
+
+// ================= 武器锚点标记（§4.225，只读可视化） =================
+// 主炮炮口锚点：炮塔局部帧，随炮塔角旋转；副武器部件：车体局部帧，朝向 = angle（缺省 0）。
+function drawWeaponAnchorMarkers(turretAngle, hc){
+  const a = weaponAnchors;
+  ctx.save();
+  ctx.font = '10px "JetBrains Mono", monospace';
+  ctx.lineWidth = 2;
+  if(a.primaryMuzzle && partVisible.turret){
+    const p = turretToScreen(a.primaryMuzzle, turretAngle);
+    ctx.strokeStyle = '#ff6bd6'; ctx.fillStyle = '#ff6bd6';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p.x-10, p.y); ctx.lineTo(p.x+10, p.y);
+    ctx.moveTo(p.x, p.y-10); ctx.lineTo(p.x, p.y+10); ctx.stroke();
+    ctx.fillText('炮口锚点', p.x+10, p.y+16);
+  }
+  if(a.secondaryMount){
+    const m = toScreen(hc, a.secondaryMount, 0);
+    const ang = a.secondaryAngle !== null ? a.secondaryAngle : 0;
+    ctx.strokeStyle = '#6bf0ff'; ctx.fillStyle = '#6bf0ff';
+    ctx.strokeRect(m.x-5, m.y-5, 10, 10);
+    ctx.fillText('副武器安装点', m.x+9, m.y-7);
+    if(a.secondaryAngle !== null){
+      // 朝向指示线：部件 +X 轴方向（16 模型单位）
+      ctx.setLineDash([4,3]);
+      ctx.beginPath(); ctx.moveTo(m.x, m.y);
+      ctx.lineTo(m.x + Math.cos(ang)*16*viewScale, m.y + Math.sin(ang)*16*viewScale); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if(a.secondaryMuzzle){
+      const r = rotate(a.secondaryMuzzle[0], a.secondaryMuzzle[1], ang);
+      const q = toScreen(hc, [a.secondaryMount[0] + r.x, a.secondaryMount[1] + r.y], 0);
+      ctx.beginPath(); ctx.arc(q.x, q.y, 5, 0, Math.PI*2); ctx.stroke();
+      ctx.fillText('副武器发射点', q.x+9, q.y+14);
+    }
+  }
+  ctx.restore();
 }
 function _bindAppearancePart(part, styleId, dxId, dyId, mirrorId){
   const app = _getAppearance();
@@ -2477,6 +2625,7 @@ function render(){
     ctx.stroke(); ctx.setLineDash([]);
   }
 
+  drawWeaponAnchorMarkers(turretAngle, hc);
   updateWeightReadout();
 }
 
@@ -2614,6 +2763,8 @@ function buildExport(){
      texture: state.texture,
      // #TEX3 外观件配置（仅当用户设置过非默认样式时写入，避免污染旧 JSON）
      ...(_appearanceForSave() ? { appearance: _appearanceForSave() } : {}),
+     // §4.225：availability 三布尔（与缺省全 true 相同时不写键）
+     ..._contractForSave(),
      // 整车精灵：enabled 控制局内是否替换程序化绘制；preview 标志不写入（设计器本地）
      // #L3：以 state.sprite 的对象为底做浅拷贝（保留 imgHummel/imgPanzerIV/lenPxPanzerIV 等
      // 本面板未管理的额外键），再覆盖面板管理的字段；hull/turret/track 均对称写出 pivot/rot。
@@ -2734,6 +2885,9 @@ function applyTankData(data, opts){
    else state.texture = 'none'; // 旧数据缺省无纹理
    // #TEX3 外观件配置载入
    state.appearance = data.appearance ? JSON.parse(JSON.stringify(data.appearance)) : {};
+   // §4.225：契约字段面板状态（缺省 = 全 true / 无锚点）
+   availability = normalizeAvailability(data.availability);
+   weaponAnchors = normalizeWeaponAnchors(data.appearance);
    // #Z1/E（2026-10-22 B6）：cupola 兼容**数组**与**对象**两种形态，统一归一并保留 scale
    // （缺省 1，钳制 0.5~2.0）。旧 JSON 无 scale ⇒ 补 1；保存时统一写数组。
    if(state.appearance.cupola){
@@ -2874,6 +3028,9 @@ document.getElementById('tankListDeleteBtn').addEventListener('click', ()=>{
 });
 function saveToTankList(){
   const out = buildExport();
+  // §4.225：入库前自检——不通过就停在面板提示，不发请求、不降级下载（否则非法 JSON 会被当成「保存失败」下载出去）
+  const v = validateTank(out);
+  if(!v.ok){ pushHint(`导出未通过契约校验，未保存：${v.errors.join('；')}`, 6000); return; }
   if(tankListCache){ tankListCache[out.id] = out; populateTankListSelect(tankListCache); }
   // 单文件原子写（POST /api/tanks/<id>）；失败降级下载单条目
   saveTankEntry(out.id, out, ok => {

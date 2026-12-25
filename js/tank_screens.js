@@ -33,13 +33,27 @@ function tankSummary(spec){
   return `极速 ${kmh}km/h · 耐久 ${hp} · 正面 ${front}mm · 穿深 ${pen}mm`;
 }
 
+// 序 8 ③（2026-12-25）：车库只认 availability.player 可用的车型（阵营可用性的 player 池消费点）。
+// 契约层缺失（tank_schema.js 未加载）⇒ 不过滤，保持旧行为。
+function _tankAvailable(spec, pool){
+  const g = (typeof globalThis !== 'undefined') ? globalThis : {};
+  if(typeof g.tankAvailable === 'function') return g.tankAvailable(spec, pool) === true;
+  if(typeof require !== 'undefined'){
+    const s = require('./tank_schema.js');
+    if(s && typeof s.tankAvailable === 'function') return s.tankAvailable(spec, pool) === true;
+  }
+  return true;
+}
+
 function deploymentReady(profile, tankListData){  return !!(profile && profile.selectedTankId && tankListData && tankListData[profile.selectedTankId]) &&
+         _tankAvailable(tankListData[profile.selectedTankId], 'player') &&
          Array.isArray(profile.ammoLoadout) && profile.ammoLoadout.length >= 1;
 }
 
 function _loadoutHint(profile, tankListData){
   if(!profile || !profile.selectedTankId) return '请选择一辆出战坦克。';
   if(!tankListData || !tankListData[profile.selectedTankId]) return '所选坦克不在当前 tanks/ 列表中，请重新选择。';
+  if(!_tankAvailable(tankListData[profile.selectedTankId], 'player')) return '所选坦克已不在可出战列表中，请重新选择。';
   if(!(profile.ammoLoadout || []).length) return '请至少选配 1 种弹药。';
   return `已选弹种 ${(profile.ammoLoadout).length}/3 · 配置在出击时写入存档。`;
 }
@@ -129,7 +143,7 @@ function buildLoadoutViewModel(opts){
   const ammoTypes = opts.ammoTypes || (typeof RULES !== 'undefined' && RULES.ammoTypes) || {};
   const ready = deploymentReady(profile, tankListData);
   const hint = _loadoutHint(profile, tankListData);
-  const ids = tankListData ? Object.keys(tankListData).sort() : [];
+  const ids = tankListData ? Object.keys(tankListData).filter(id => _tankAvailable(tankListData[id], 'player')).sort() : [];
   const tankCards = ids.map(id => ({
     id,
     summary: tankSummary(tankListData[id]),

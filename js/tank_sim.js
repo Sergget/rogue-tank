@@ -200,6 +200,7 @@ function runReplay(opts){
     getPartZRange: _simGlobal('getPartZRange'),
     gunRoot: _simGlobal('gunRoot'),
     gunTip: _simGlobal('gunTip'),
+    muzzlePoint: _simGlobal('muzzlePoint'),
     angDiff: _simGlobal('angDiff')
   };
   const PHYS = {
@@ -432,6 +433,7 @@ function runReplay(opts){
       getPartZRange: GEO.getPartZRange,
       gunRoot: GEO.gunRoot,
       gunTip: GEO.gunTip,
+      muzzlePoint: GEO.muzzlePoint,
       reflectDir: _simGlobal('reflectDir'),
       resolveHit: PHYS.resolveHit,
       gaussian: _simGlobal('gaussian', function(){ return 0; }),

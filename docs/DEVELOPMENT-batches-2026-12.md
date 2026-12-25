@@ -296,3 +296,77 @@ D5 日志暴露三个不影响采样、但会误导判读的汇总问题：victo
 ### 4) 后续批次（`PLAN.md` §2.10 序 8 已按实施入口拆成五批）
 
 ② 设计器面板与导出（三个勾选框 / 锚点控件）→ ③ 运行时读取点（`availability` 三池过滤互不串扰、锚点弹道与特效起点、缺省回退 `gunTip` 逐位一致）→ ④ 型别池 6 型 / 右键交互 / smoke 标配 / 反炮兵雷达 → ⑤ 22+4 配表。
+
+## §4.225 车库武器固化 · 第二批：设计器面板与导出（availability 三勾选框 / 武器锚点控件）（2026-12-25）
+
+**前置**：§4.224 契约层落地后按 `PLAN.md` §2.10 序 8 续做第二批。细则归口 `specs/editor/designer-weapon-config.md`——「锚点坐标帧与导出规则」是四个锚点字段坐标帧的唯一口径。
+
+### 1) 结论
+
+- `js/tank_schema.js` 新增契约字段的规范化读写纯函数：`normalizeAvailability` / `availabilityForExport` / `emptyWeaponAnchors` / `normalizeWeaponAnchors` / `weaponAnchorsForExport`；设计器读、写都走它们，页面不自己拼锚点键名。
+- `tank_designer.html` 新增两块面板并引入 `js/tank_schema.js`：数据 Tab「阵营可用性」三勾选框；外观 Tab「武器锚点」（主炮炮口锚点 + 副武器安装点 / 朝向 / 发射点，每个字段一个勾选框，勾选才导出）。
+- `designer.js`：载入归一、导出写键（全缺省不写）、画布标记（品红 = 主炮炮口锚点；青色 = 副武器安装点 / 朝向 / 发射点）、「取炮口尖端」、坐标框填非数字时恢复上一个有效值、保存前 `validateTank` 自检（不通过停在面板提示，不发请求、不降级下载）。
+- **运行时零改动**：三池过滤与锚点弹道起点仍未接，`test-schema` ②b 继续锁住六个运行时模块不出现契约字段名；既有 6 台不带契约字段，导出逐键不变。
+
+### 2) 本批补定的口径（2026-10-29 裁定未覆盖，待用户复核）
+
+- `secondaryWeapon.muzzleAnchor` = **部件局部帧**（原点 = `mount`，+X 沿 `angle`）；`secondaryWeapon.angle` = **弧度**（界面填角度）。理由：自动塔绕安装点旋转，锚点必须跟着部件走。
+- `primaryWeapon.muzzleAnchor` = 炮塔**作者局部帧**（与 `turret.verts` 同坐标系）；运行时 `applyTankConfig` 会把 verts 平移到「原点 = 旋转轴」，第三批读锚点须做同样的 `-axis` 平移。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`；`tsc --noEmit` 零输出（首轮 `tsc` 报 1 条 `TS2739`——`{}` 不能当三键对象返回，改为逐键字面量返回；测试里点取 `object` 块属性报 3 条 `TS2339`，过 any 别名；修复后复跑零输出）。
+- 首轮全量链 `test-ui-tokens` 判 `tank_designer.html` 字号回潮（裸 `10px` 42 次 > 上限 39）：新增三段提示改用最小字号令牌 `var(--fs-xs)`（11px），复跑通过；页面其余提示未动。
+- `scripts/test-schema.js` → 68 条全过（新增 ⑥ 规范化读写 23 条、⑦ 设计器接线 7 条）。
+- `npm test` → **89 通过 / 0 失败 / 89 项 / 162.0s**（exit 0）。
+- `npm run test:browser` → **九链全绿**（exit 0，236 条 PASS / 0 条 FAIL）。
+- 浏览器实测（一次性脚本 `tmp/designer-verify.cjs`，未登记进测试链）：无头 Edge 打开设计器 19 项全过——初始态、Tab 归属、旧车零污染（tiger-I 改名保存后无 `availability` / 锚点块、外观层逐键不变）、「取炮口尖端」、导出三布尔与三锚点、朝向 30° → `0.5235987755982988`、清空坐标框恢复、载入回填、载入→保存逐键不变、全部关掉后不写任何契约键；控制台无错误（仅 7 条 `assets/tanks/*.png` 404，属「本仓库不出图」的既有噪音）。探针文件已清理。
+- `node scripts/wiki-check.js` → `files=108 pages=78 links=1991 broken=0 anchors=999 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
+- 现行口径已同步 `specs/editor/designer-weapon-config.md`（新增「锚点坐标帧与导出规则」、落地状态表更新）、`specs/editor.md` §9 摘要（改「部分落地」）、`specs/editor/designer.md`（新增「契约字段面板」小节）；`PLAN.md` §2.10 序 8 完成门第 ② 项标 ✅、`DEVELOPMENT.md` §3 与 `AGENTS.md` 指针同步。
+
+### 4) 后续批次
+
+③ 运行时读取点（`availability` 三池过滤互不串扰、锚点弹道与特效起点、缺省回退 `gunTip` 逐位一致）→ ④ 型别池 6 型 / 右键交互 / smoke 标配 / 反炮兵雷达 → ⑤ 22+4 配表。
+
+---
+
+## §4.226 车库武器固化 · 第三批：运行时读取点（availability 三池过滤 / 武器锚点弹道与特效起点）（2026-12-25）
+
+**前置**：§4.224 契约层、§4.225 设计器面板与导出落地后按 `PLAN.md` §2.10 序 8 续做第三批。细则归口 `specs/editor/designer-weapon-config.md`——「阵营可用性字段」的运行时口径与「锚点坐标帧与导出规则」的运行时读取小节。
+
+### 1) 结论
+
+- **三池过滤落地，互不串扰**：
+  - 契约层 `js/tank_schema.js` 新增 `tankAvailable(spec, pool)` / `tankIdsForPool(list, pool, exclude)`。
+  - 玩家车库：`js/tank_screens.js` 的 `buildLoadoutViewModel` / `deploymentReady` / 提示文案按 `player` 过滤；`tank_battle.html` 内联兜底同口径。
+  - 友军：`js/tank_ally_command.js` 新增 `allyTankIdFor(tankList, cfg)`（配置 id 标 `ally:false` ⇒ 首个可用车型，字典序、排除 `dummy`；全不可用 ⇒ `null`）；battle 三处生成点与 3D 页两处改走它。
+  - 敌军：`js/tank_map.js` 的 `enemyCompositionForDepth` / `makeNode` / `generateRun` / `extendRun` 接受 `enemyAvailable` 谓词（存 `run.genOpts` 供续接复用），只改抽样池内容、不改 rng 调用次数；battle 的生存波次、增援、波次规格三级降级链同口径；图鉴 `tank_codex.html` 按 `enemy` 池取数（`/api/tanks?pool=enemy`）并二次过滤。
+  - 服务端：`GET /api/tanks?pool=player|ally|enemy` 可选过滤（未知值 400）；不带 `pool` 仍返回全量。
+  - 兜底口径：列表未就绪 / 列表里没有该 id / 契约层未加载 ⇒ 视为可用；敌军池过滤后为空 ⇒ 回退 `dummy`。
+- **武器锚点进入运行时**：
+  - `applyTankConfig` 摄入：主武器锚点按 `-axis` 换算后挂 `tank.muzzleAnchor`，副武器三字段挂 `tank.secondaryWeaponAnchor`；形状非法 / 缺省 ⇒ `null`；换车不残留；总开关 `RULES.weaponAnchors.enabled`（`false` ⇒ 不挂）。
+  - `js/tank_geometry.js` 新增 `muzzlePoint(t)`（无锚点原样返回 `gunTip(t)`）与 `secondaryAnchorOrigin(t, aimAngle?)`。
+  - 消费方：`tank_fire.js`（五处）、`tank_weapons.js`（自动塔 / 火箭 / 手动副武器）、`tank_battledraw.js`（炮管画到锚点、副炮塔装在安装点）、`tank_scene3d.js`（3D 炮管）；四页的玩家炮口调用点改走 `muzzlePoint`。`tank_fx.js` 不读契约字段（只收坐标）。
+- **既有 6 台零回归**：都不带契约字段 ⇒ 全部回退现行口径。
+
+### 2) 本批补定的口径（与设计页原写法的差异，待用户复核）
+
+- 主 / 副武器锚点**共用一个**总开关 `RULES.weaponAnchors.enabled`（设计页原写「副武器须加 `RULES.*.enabled` 关停开关」；实现为主副共用，关闭时实体不带任何锚点）。
+- 服务端**默认不过滤**，过滤只在带 `?pool=` 时发生——设计页原写「`server.js` 的 `api/tanks` 过滤」，但 battle 页要同时消费三个池，改为可选参数。
+- 图鉴按**敌方池**过滤（沿用设计页「敌方池 … + 图鉴过滤」的归口）。
+- 友军车型：配置 id 标 `ally:false` ⇒ 改取首个 ally 可用车型（字典序）；列表里没有配置 id ⇒ 沿用配置 id。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`（exit 0）；`tsc --noEmit` 零输出（exit 0）。
+- 新增 `scripts/test-weapon-binding.js`（已登记进 `scripts/run-tests.js`）→ 47 条全过：① 6 台既有车 × 4 姿态 `muzzlePoint` 与 `gunTip` 逐位一致（24/24）、② 主武器锚点坐标帧与关停开关、③ 副武器原点、④ 三池互不串扰、⑤ 敌军构成确定性、⑥ 页面与服务端接线形状。
+- `scripts/test-schema.js` → 全过：②b 由「运行时模块不得读契约字段」改为「读取点登记」（五个模块已读、`tank_fx.js` 不读、开关存在）；⑤ 新增 `?pool=` 真实 HTTP 断言 4 条。
+- 剥注释判据修正：原一行正则会把行注释里的 `/*`（如 `tanks/*.json`）当成块注释起点、吞掉整段代码——改写后的 ②b 因此误报 `tank_model.js`「未读锚点」。抽出 `scripts/lib/strip-comments.cjs`（按行扫描 + 块注释状态），两个测试改用它并加防恒真断言。
+- `npm test` → **90 通过 / 0 失败 / 90 项 / 188.6s**（exit 0）。
+- `npm run test:browser` → **九链全绿**（exit 0，236 条 PASS / 0 条 FAIL）。
+- `node scripts/wiki-check.js` → `files=108 pages=78 links=1991 broken=0 anchors=999 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
+- 现行口径已同步：`specs/editor/designer-weapon-config.md`（落地状态表、运行时口径、运行时读取、契约→消费方、验收口径）、`specs/combat/weapon-binding.md`（设计预留例外注记）、`specs/editor.md` §9 摘要；`PLAN.md` §1 第 6 行与 §2.10 序 8 第 ③ 项标 ✅、`DEVELOPMENT.md` §3 与 `AGENTS.md` 指针同步。
+
+### 4) 后续批次
+
+④ 型别池 6 型 / 右键交互 / smoke 标配 / 反炮兵雷达 → ⑤ 22+4 配表。

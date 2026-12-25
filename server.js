@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 // 车库武器固化 · 契约层（2026-12-25 §4.224）：坦克配置入库前的外部契约校验
 //   （availability / appearance.* 武器锚点）。既有 6 台不带这些字段 ⇒ 全部通过，行为不变。
-const { validateTank } = require('./js/tank_schema.js');
+const { validateTank, tankAvailable, AVAILABILITY_KEYS } = require('./js/tank_schema.js');
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT) || 8000;
@@ -95,8 +95,22 @@ function readBody(req, res, onDone){
 function handleContentApi(req, res, urlPath, prefix, dir){
   // GET /api/<dir> — 聚合读取
   if (req.method === 'GET' && urlPath === prefix) {
+    let list = readAllFromDir(dir);
+    // 车库武器固化 · 运行时读取点（2026-12-25 §4.226）：可选 ?pool=player|ally|enemy 按阵营可用性过滤。
+    //   不带 pool ⇒ 返回全量（battle / bench / compare / designer 仍拿全量，在各自选车点按池过滤）。
+    if (prefix === '/api/tanks') {
+      const pool = new URL(req.url, 'http://localhost').searchParams.get('pool');
+      if (pool !== null) {
+        if (!AVAILABILITY_KEYS.includes(pool)) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ success: false, error: `未知 pool: ${pool}（可选 ${AVAILABILITY_KEYS.join(' / ')}）` }));
+          return true;
+        }
+        list = Object.fromEntries(Object.entries(list).filter(([, spec]) => tankAvailable(spec, pool)));
+      }
+    }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(readAllFromDir(dir), null, 2));
+    res.end(JSON.stringify(list, null, 2));
     return true;
   }
 

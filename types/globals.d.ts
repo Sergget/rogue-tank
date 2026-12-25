@@ -34,6 +34,10 @@ declare function bestTankHit(hits: any): any;
 declare function moduleFromHit(hit: any, target?: any, shooter?: any): any;
 declare function gunRoot(t: any): { x: number; y: number };
 declare function gunTip(t: any): { x: number; y: number };
+// §4.226 武器锚点（tank_geometry.js）：muzzlePoint 无锚点时原样返回 gunTip；
+//   secondaryAnchorOrigin 未配置副武器锚点时返回 null。
+declare function muzzlePoint(t: any): { x: number; y: number };
+declare function secondaryAnchorOrigin(t: any, aimAngle?: number): { x: number; y: number; rootX: number; rootY: number } | null;
 declare function aimPartPreference(px: any, py: any, tx: any, ty: any, prefDist: any, deadzone: any): 'turret' | 'hull' | 'auto';
 declare function bestHitForPref(hits: any, minT: any, maxT: any, pref: any): any;
 declare function shellPartHit(hits: any, step: any, pref: any): any;

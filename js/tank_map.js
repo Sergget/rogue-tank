@@ -137,9 +137,13 @@ function triggerDistForDifficulty(diff) {
  * @param {number} diff 有效难度
  * @param {any} rng createRNG 实例
  * @param {any} cfg nodeConfig()
+ * @param {number} [countOverride] 实际目标敌数（防线制传入）；缺省回退难度公式
+ * @param {(id: string) => boolean} [isEnemyAvailable] 阵营可用性谓词（序 8 ③，2026-12-25）：返回假 ⇒ 该 id
+ *   移出抽样池。过滤只改池内容、不改 rng 调用次数（rng.choice 恒耗 1 次）⇒ 池内全可用时结果与不传谓词逐字段一致；
+ *   过滤后为空 ⇒ 回退 ['dummy']（与池缺省时的既有兜底同口径），保证节点不为空
  * @returns {Array} 长度 = enemyCountForDifficulty(diff) 的 spec 数组
  */
-function enemyCompositionForDepth(index, diff, rng, cfg, countOverride) {
+function enemyCompositionForDepth(index, diff, rng, cfg, countOverride, isEnemyAvailable) {
   // B 档①（2026-09-23）：countOverride 供防线制传入实际目标敌数；缺省回退旧难度公式（向后兼容）。
   const count = (Number.isFinite(countOverride) && countOverride > 0)
     ? Math.round(countOverride) : enemyCountForDifficulty(diff);
@@ -152,7 +156,10 @@ function enemyCompositionForDepth(index, diff, rng, cfg, countOverride) {
   const heavyRatio = Math.min(0.85, 0.10 + 0.80 * p);
   const supportDepth = p > 0.30;   // 中段起引入支援型 tag
   const eliteDepth = p > 0.50;     // 后段起首个敌人标 elite（领队）
-  const pool = (cfg.enemyTankPool && cfg.enemyTankPool.length) ? cfg.enemyTankPool : ['dummy'];
+  const rawPool = (cfg.enemyTankPool && cfg.enemyTankPool.length) ? cfg.enemyTankPool : ['dummy'];
+  // 序 8 ③：阵营可用性过滤（保持原池顺序 ⇒ 全可用时 rng.choice 结果不变）
+  const availPool = (typeof isEnemyAvailable === 'function') ? rawPool.filter(id => !!isEnemyAvailable(id)) : rawPool;
+  const pool = availPool.length ? availPool : ['dummy'];
   const baseAiTier = aiTierForDifficulty(diff);
   const baseMults = entityMultsForDifficulty(diff);
   const heavyTarget = Math.round(heavyRatio * count);   // 重型数量（确定性，保证随 index 非降）
@@ -835,9 +842,11 @@ function nodeScaleFor(viewport, templateDims) {
  * @param {any} [env] 环境注入：{ viewport: { vw, vh }, difficultyLevel: number }
  *   —— viewport 决定节点世界缩放（宽高各 ≥ 视口 3 倍）；difficultyLevel 为跨局
  *   难度等级（P-34，settleRun 每终局 +1，叠加进有效难度）；缺省回退旧行为
+ * @param {any} [opts] 生成选项：{ enemyAvailable?: (id: string) => boolean }——阵营可用性谓词，
+ *   透传给 enemyCompositionForDepth（序 8 ③）；缺省不过滤
  * @returns {any} node
  */
-function makeNode(index, rng, env) {
+function makeNode(index, rng, env, opts) {
   const cfg = nodeConfig();
   const difficultyLevel = (env && Number.isFinite(env.difficultyLevel)) ? env.difficultyLevel : 0;
   const diff = difficultyForIndex(index, difficultyLevel);
@@ -1247,7 +1256,11 @@ function makeNode(index, rng, env) {
 
   // P-43：构成随深度演进——compose 一次，防线聚簇与兜底两处共用同一 spec 数组（按 enemies.length 顺序消费）。
   // #U35：noEnemies 时跳过构成抽样（不消耗 rng，敌数恒 0）。
-  const composition = noEnemies ? [] : enemyCompositionForDepth(index, diff, rng, cfg, targetCount);
+  const enemyAvailable = (opts && typeof opts.enemyAvailable === 'function') ? opts.enemyAvailable : null;
+  const composition = noEnemies ? [] : enemyCompositionForDepth(index, diff, rng, cfg, targetCount, enemyAvailable);
+  // 构成数组耗尽时的兜底 id（两处兜底共用）：取池内首个可用 id，全不可用时回退各自既有缺省
+  const rawPool = (cfg.enemyTankPool && cfg.enemyTankPool.length) ? cfg.enemyTankPool : [];
+  const fallbackTankId = (enemyAvailable ? rawPool.filter(id => !!enemyAvailable(id))[0] : rawPool[0]) || null;
   const enemies = [];
   const clusterCentroids = [];
 
@@ -1350,7 +1363,7 @@ function makeNode(index, rng, env) {
     if (hitsCover(ex, ey, 60)) continue;
 
     const spec = composition[enemies.length] || {
-      tankId: (cfg.enemyTankPool && cfg.enemyTankPool[0]) || 'tiger-I',
+      tankId: fallbackTankId || 'tiger-I',
       heightClass: 'medium', tankClass: 'medium', role: 'assault', elite: false, aiTier: aiTier, entityMults: entityMults
     };
 
@@ -1420,7 +1433,7 @@ function makeNode(index, rng, env) {
       }
       if (!ok) continue;
       const spec = composition[enemies.length] || {
-        tankId: (cfg.enemyTankPool && cfg.enemyTankPool[0]) || 'dummy',
+        tankId: fallbackTankId || 'dummy',
         heightClass: 'medium', tankClass: 'medium', role: 'assault', elite: false, aiTier: aiTier, entityMults: entityMults
       };
       enemies.push({
@@ -1893,21 +1906,23 @@ function findPlayerSpawn(covers, w, h, rng, margin, coverIdx) {
  *   开放式链下后续经 extendRun 无限追加）
  * @param {any} [env] 环境注入：{ viewport: { vw, vh }, difficultyLevel: number }；
  *   env 会存入返回值 run.env 供 extendRun 复用（保持确定性续接）
- * @returns {{ nodes: any[], seed: number|string, env: any, difficultyLevel: number }}
+ * @param {any} [opts] 生成选项：{ enemyAvailable?: (id: string) => boolean }——阵营可用性谓词（序 8 ③），
+ *   逐节点透传给 makeNode，并存入 run.genOpts 供 extendRun 复用（续接与一次性生成长链同口径）
+ * @returns {{ nodes: any[], seed: number|string, env: any, difficultyLevel: number, genOpts: any }}
  */
-function generateRun(seed, count, env) {
+function generateRun(seed, count, env, opts) {
   const cfg = nodeConfig();
   const nodeCount = Math.max(1, Math.min(12, count || cfg.runNodeCount || 5));
   const s = seed !== undefined ? seed : Math.floor(Math.random() * 1000000);
   const rng = createRNG(s);
   const nodes = [];
   for (let i = 0; i < nodeCount; i++) {
-    nodes.push(makeNode(i, rng, env));
+    nodes.push(makeNode(i, rng, env, opts));
   }
   // M3-B：链级类型规则（突破置中段 / 非战斗节点替换不追加）。关闭态空转。
   applyRunKinds(nodes, 0);
   const difficultyLevel = (env && Number.isFinite(env.difficultyLevel)) ? env.difficultyLevel : 0;
-  return { nodes: nodes, seed: s, env: env || null, difficultyLevel: difficultyLevel };
+  return { nodes: nodes, seed: s, env: env || null, difficultyLevel: difficultyLevel, genOpts: opts || null };
 }
 
 /**
@@ -2205,11 +2220,13 @@ function generateSurvivalRun(seed, env) {
  * Boss 周期标记沿用 P-37 规则。
  * @param {any} run generateRun 产出（会被就地修改 nodes）
  * @param {any} [envOverride] 可选覆盖 env（缺省复用 run.env）
+ * @param {any} [opts] 生成选项 { enemyAvailable? }（缺省复用 run.genOpts；口径同 generateRun）
  * @returns {any} 新追加的节点
  */
-function extendRun(run, envOverride) {
+function extendRun(run, envOverride, opts) {
   if (!run || !Array.isArray(run.nodes)) return null;
   const e = (envOverride !== undefined) ? envOverride : (run.env || null);
+  const o = (opts !== undefined) ? opts : (run.genOpts || null);
   // #N4（2026-10-10）：免重放续接——makeNode 在每个节点上记录收尾 rng 状态
   // （node.rngState），从最后一个已知状态恢复即可精确续接，无需重算全部前序节点
   // （strip 节点 ~80~370ms/个，重放续接在长链下是 O(n²) 冻结；状态恢复为 O(1)）。
@@ -2224,11 +2241,12 @@ function extendRun(run, envOverride) {
     rng.setState(resume.state);
   } else {
     for (let i = 0; i < run.nodes.length; i++) {
-      makeNode(i, rng, e);          // 重放 rng 流（丢弃结果）
+      makeNode(i, rng, e, o);          // 重放 rng 流（丢弃结果）
     }
   }
-  const next = makeNode(run.nodes.length, rng, e);
+  const next = makeNode(run.nodes.length, rng, e, o);
   run.env = e;
+  run.genOpts = o;
   run.difficultyLevel = (e && Number.isFinite(e.difficultyLevel)) ? e.difficultyLevel : 0;
   run.nodes.push(next);
   // M3-B：只对新增节点应用链级规则（已打过的节点不重排语义）。关闭态空转。

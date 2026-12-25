@@ -610,6 +610,37 @@ function gunTip(t){
   };
 }
 
+// 炮口锚点（车库武器固化 · 第三批 §4.226）：实体带 `muzzleAnchor`（applyTankConfig 挂的、已换算到
+// 「局部原点 = 旋转轴」帧的炮塔局部坐标）时返回锚点的世界坐标；否则**原样返回 gunTip(t)**——
+// 缺省路径与改动前逐位一致（负向断言的口径）。
+function muzzlePoint(t){
+  const a = t && t.muzzleAnchor;
+  if(!a) return gunTip(t);
+  const p = turretPivot(t);
+  const r = rotate(a[0], a[1], t.turretAngle);
+  return { x: p.x + r.x, y: p.y + r.y };
+}
+
+// 副武器锚点的世界坐标（§4.226）。`t.secondaryWeaponAnchor` = { mount, angle, muzzleAnchor }（车体局部帧）：
+//   mount 缺省 = 车体中心；muzzleAnchor 缺省 = 安装点本身；
+//   部件朝向 = hullAngle + angle（angle 缺省 0）；传入 aimAngle 时（自动塔）改用该角——自动塔绕安装点旋转。
+// 返回 null = 没有可用的副武器锚点（调用方回退现行起点）。
+function secondaryAnchorOrigin(t, aimAngle){
+  const a = t && t.secondaryWeaponAnchor;
+  if(!a || (!a.mount && !a.muzzleAnchor)) return null;
+  const ha = t.hullAngle || 0;
+  const m = a.mount || [0, 0];
+  const mr = rotate(m[0], m[1], ha);
+  const rootX = t.x + mr.x, rootY = t.y + mr.y;
+  let x = rootX, y = rootY;
+  if(a.muzzleAnchor){
+    const dir = (typeof aimAngle === 'number') ? aimAngle : ha + (a.angle || 0);
+    const r = rotate(a.muzzleAnchor[0], a.muzzleAnchor[1], dir);
+    x += r.x; y += r.y;
+  }
+  return { x, y, rootX, rootY };
+}
+
 // ================= 2026-10-22（第五批）最薄装甲厚度 =================
 // 供「绕过入射角/跳弹链」的强制等效厚度结算使用（曲射直击 / 雷场爆炸）：
 //   · scope === 'hull' → 只取车体三面（front/side/rear）最小值（用户原话「车体最薄部位」）；
@@ -677,6 +708,8 @@ if (typeof module !== 'undefined' && module.exports) {
     frontDistFromVerts,
     gunRoot,
     gunTip,
+    muzzlePoint,
+    secondaryAnchorOrigin,
     thinnestArmorThickness
   };
 }

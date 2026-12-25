@@ -713,6 +713,7 @@
 
 <script src="js/tank_rules.js"></script>
 <script src="js/tank_utils.js"></script>
+<script src="js/tank_schema.js"></script>
   <script src="js/tank_geometry.js"></script>
   <script src="js/tank_halfgeom.js"></script>
   <script src="js/tank_model.js"></script>
@@ -2777,7 +2778,8 @@ function updateBossSkills(boss, dt){
 function spawnSurvivalWaveEnemies(count, waveDiff, mults){
   const node = currentNode;
   const cfg = (typeof nodeConfig === 'function') ? nodeConfig() : {};
-  const pool = (cfg.enemyTankPool && cfg.enemyTankPool.length) ? cfg.enemyTankPool : ['tiger-I'];
+  // 序 8 ③（2026-12-25）：阵营可用性过滤；全不可用 ⇒ dummy 兜底（与 tank_map 同口径）
+  const pool = filterEnemyPool((cfg.enemyTankPool && cfg.enemyTankPool.length) ? cfg.enemyTankPool : ['tiger-I']);
   for(let i = 0; i < count; i++){
     // 生成点：**视口边缘环带**（2026-10-30 用户裁定；同日二次修正「太近」）：靠近玩家
     //   默认视口的边缘刷出、不能太近。首版用 min(半宽,半高)×0.75 当基准 ⇒ 被半高（~360）
@@ -3092,7 +3094,7 @@ function spawnAllySquad(node){
   const cfg = (typeof RULES !== 'undefined' && RULES.allyCommand) || {};
   const specs = (typeof allySquadSpecs === 'function') ? allySquadSpecs(node, GAME_MODE, cfg) : [];
   if(!specs.length) return [];
-  const tankId = cfg.allyTankId || 'panzer-IV';
+  const tankId = (typeof allyTankIdFor === 'function') ? allyTankIdFor(tankListData, cfg) : (cfg.allyTankId || 'panzer-IV');
   const out = [];
   for(const spec of specs){
     const t = spawnTank({
@@ -3152,7 +3154,7 @@ function spawnSurvivalReinforcement(){
   t.isAllySquad = true;
   t._allyIndex = idx;
   t._allyCount = idx + 1;
-  const tankId = cfg.allyTankId || 'panzer-IV';
+  const tankId = (typeof allyTankIdFor === 'function') ? allyTankIdFor(tankListData, cfg) : (cfg.allyTankId || 'panzer-IV');
   const tankSpec = tankListData && tankListData[tankId];
   if(tankSpec && typeof applyTankConfig === 'function'){
     applyTankConfig(t, tankSpec);
@@ -3502,7 +3504,24 @@ function bearingLabel(a){
   }
   return best;
 }
+// 序 8 ③（2026-12-25）：阵营可用性谓词（enemyAvailable 透传给 enemyCompositionForDepth / makeNode）。
+//   列表未就绪、列表里没有该 id、契约层未加载 ⇒ 视为可用（沿用既有行为，不因过滤误伤）。
+function tankAvailableFor(pool, id){
+  if(typeof tankAvailable !== 'function') return true;
+  const spec = tankListData && tankListData[id];
+  if(!spec) return true;
+  return tankAvailable(spec, pool) === true;
+}
+function enemyAvailable(id){ return tankAvailableFor('enemy', id); }
+function playerAvailable(id){ return tankAvailableFor('player', id); }
+// 按敌军阵营可用性过滤车型池；过滤后为空 ⇒ ['dummy'] 兜底（与 tank_map 同口径）
+function filterEnemyPool(rawPool){
+  const raw = (Array.isArray(rawPool) && rawPool.length) ? rawPool : ['dummy'];
+  const ok = raw.filter(id => enemyAvailable(id));
+  return ok.length ? ok : ['dummy'];
+}
 function enemyTankIds(){
+  if(typeof tankIdsForPool === 'function') return tankIdsForPool(tankListData || {}, 'enemy', 'dummy');
   return Object.keys(tankListData || {}).filter(id => id !== 'dummy');
 }
 // reinforceAllies（战斗页变体）：breather 补员走与 3D 页同构的编队通道——
@@ -3512,7 +3531,7 @@ function reinforceAllies(n, salt){
   if(n <= 0 || !player || !currentNode) return 0;
   const rng = createRNG(((currentNode.seed | 0) + 977 * (salt || 1)) | 0);
   const cfg = (typeof RULES !== 'undefined' && RULES.allyCommand) || {};
-  const allyTankId = cfg.allyTankId || null;
+  const allyTankId = (typeof allyTankIdFor === 'function') ? allyTankIdFor(tankListData, cfg) : (cfg.allyTankId || null);
   let added = 0;
   for(let i = 0; i < n; i++){
     let x = 0, y = 0, ok = false;
@@ -3700,7 +3719,8 @@ function waveEnemySpecFor(waveIdx, k){
   const list = (currentNode && Array.isArray(currentNode.enemies)) ? currentNode.enemies : [];
   if(list.length){
     const s = list[uniq % list.length];
-    if(s) return s;
+    // 序 8 ③：持久化规格里的 tankId 若已标 enemy:false（如旧存档）⇒ 换成可用车型，其余字段保留
+    if(s) return enemyAvailable(s.tankId) ? s : Object.assign({}, s, { tankId: _fallbackWaveTankId(uniq) });
   }
   // ② enemyCompositionForDepth 现算（node.enemies 缺失/空 —— 例如旧存档或 hand-made 节点）。
   //   签名已核实（tank_map.js:142）：(index, diff, rng, cfg, countOverride)，按序传值；
@@ -3710,7 +3730,7 @@ function waveEnemySpecFor(waveIdx, k){
     try{
       const rng = createRNG(((currentNode ? (currentNode.seed | 0) : 0) + 7919 * nodeIdx + 31) | 0);
       const cfg = (typeof nodeConfig === 'function' && nodeConfig()) || {};
-      const arr = enemyCompositionForDepth(nodeIdx, nodeDiff, rng, cfg, Math.max(1, list.length || 8));
+      const arr = enemyCompositionForDepth(nodeIdx, nodeDiff, rng, cfg, Math.max(1, list.length || 8), enemyAvailable);
       if(Array.isArray(arr) && arr.length){
         const s = arr[uniq % arr.length];
         if(s) return s;
@@ -5470,13 +5490,13 @@ function startNewRun(){
 	  const _vp = { vw: canvas.width, vh: canvas.height };
 	  if(GAME_MODE === 'boss'){
 	    // #MODE（2026-10-15）：Boss 模式用新生成器，3×3 方形竞技场
-	    run = generateRun(nextRunSeed(), undefined, { viewport: _vp, difficultyLevel: 0, bossOnly: true });
+	    run = generateRun(nextRunSeed(), undefined, { viewport: _vp, difficultyLevel: 0, bossOnly: true }, { enemyAvailable });
 	  } else if(GAME_MODE === 'survival'){
 	    run = generateSurvivalRun(nextRunSeed(), { viewport: _vp, difficultyLevel: 0 });
 	    survivalWave = 0;
 	    supplyReadyAt = 0;   // 补给站冷却重置
 	  } else {
-	    run = generateRun(nextRunSeed(), undefined, { viewport: _vp, difficultyLevel: 0, noOutpost: true });  // 新的一局（#24 视口驱动缩放；P-34 跨局难度注入；__TEST__.setSeed 一次性透传；2026-10-27 标准模式不生成友军据点）
+	    run = generateRun(nextRunSeed(), undefined, { viewport: _vp, difficultyLevel: 0, noOutpost: true }, { enemyAvailable });  // 新的一局（#24 视口驱动缩放；P-34 跨局难度注入；__TEST__.setSeed 一次性透传；2026-10-27 标准模式不生成友军据点）
 	  }
 	  runScore = 0; runKills = 0; runFinished = false; currentNode = null; battleState = null;
 	  pendingLootRounds = 0; pendingLootRarityIdx = -1;   // P-51 Wave2：跨局清 Boss 追加卡牌轮
@@ -5861,6 +5881,7 @@ function deploymentReady(){
   const _f = (typeof TankScreens !== 'undefined' ? TankScreens.deploymentReady : null);
   if(_f) return _f(profile, tankListData);
   return !!(profile.selectedTankId && tankListData && tankListData[profile.selectedTankId]) &&
+         playerAvailable(profile.selectedTankId) &&
          Array.isArray(profile.ammoLoadout) && profile.ammoLoadout.length >= 1;   // 2026-09-14：开局恒 [ap,he]，prepPlayerForRun 保证
 }
 function refreshLoadHint(){
@@ -5871,6 +5892,7 @@ function refreshLoadHint(){
     else {
       hint.textContent = !profile.selectedTankId ? '请选择一辆出战坦克。'
         : (!tankListData || !tankListData[profile.selectedTankId]) ? '所选坦克不在当前 tanks/ 列表中，请重新选择。'
+        : (!playerAvailable(profile.selectedTankId)) ? '所选坦克已不在可出战列表中，请重新选择。'
         : '开局弹种固定 [AP, HE]，局内经弹种升级卡解锁替换。';
     }
   }
@@ -5934,7 +5956,7 @@ function renderLoadout(){
     refreshLoadHint();
     return;
   }
-  const ids = tankListData ? Object.keys(tankListData).sort() : [];
+  const ids = tankListData ? Object.keys(tankListData).filter(id => playerAvailable(id)).sort() : [];
   if(!ids.length){ grid.innerHTML = '<div class="screen-hint">坦克列表加载中或不可用（检查 dev server 与 tanks/ 目录）…</div>'; }
   for(const id of ids){
     const card = document.createElement('div');
@@ -6227,7 +6249,7 @@ function restoreRunFromProfile(){
     const _vp = { vw: canvas.width, vh: canvas.height };
     const rebuilt = generateRun(rp.seed, rp.nodeCount, {
       viewport: _vp, difficultyLevel: rp.difficultyLevel, noOutpost: true
-    });
+    }, { enemyAvailable });
     if(!rebuilt || !Array.isArray(rebuilt.nodes) || !rebuilt.nodes.length) return false;
     run = rebuilt;
     // nodeIndex 兜底：链长口径若与存档不同（生成器演进），钳到最近的合法节点而不是丢弃整局。
@@ -7429,6 +7451,7 @@ function update(dt){
     COVER_TIERS,
     nearestEnemyTo,
     gunTip,
+    muzzlePoint,   // §4.226：炮口锚点（无锚点时原样返回 gunTip）
     gunRoot,
     raycastTank,
     aimPartPreference,
@@ -8164,7 +8187,7 @@ function update(dt){
       entityMults: currentNode.entityMults,
       // B 档②（2026-09-23）：防线布局 → 增援只补玩家前方未清空防线（旧口径全图随机会刷在身后）
       defenseLines: currentNode.defenseLines || [],
-      tankPool: (RULES.nodeMap && RULES.nodeMap.enemyTankPool) || ['dummy']
+      tankPool: filterEnemyPool((RULES.nodeMap && RULES.nodeMap.enemyTankPool) || ['dummy'])
     });
     if(specs.length){
       battleState.reinforceT = 0;              // 重置节奏计时器
@@ -8993,7 +9016,7 @@ function drawReloadRing(ctx){
     const _acSpec = (typeof primaryWeaponSpec === 'function') ? primaryWeaponSpec(player) : null;
     const heatMax = (_acSpec && typeof _acSpec.heatMax === 'number' && _acSpec.heatMax > 0)
       ? _acSpec.heatMax : 100;
-    const tip = gunTip(player);
+    const tip = muzzlePoint(player);
     const OFFSET_DIST = 20;
     const perpAngle = player.turretAngle - Math.PI / 2;
     const wp = worldToScreen(cam, tip.x + Math.cos(perpAngle) * OFFSET_DIST, tip.y + Math.sin(perpAngle) * OFFSET_DIST);
@@ -9031,7 +9054,7 @@ function drawReloadRing(ctx){
       const spec = player.weapons.primary.stats || {};
       const reloadMult = (typeof spec.reloadMult === 'number') ? spec.reloadMult : 1.0;
       const perDur = Math.max(0.05, player.stats.reload * reloadMult / debuffReloadRate(player));
-      const tip = gunTip(player);
+      const tip = muzzlePoint(player);
       const perpX = -Math.sin(player.turretAngle || 0), perpY = Math.cos(player.turretAngle || 0);
       const barrelWid = (player.barrel && player.barrel.width) || 14;
       const off = barrelWid * ((typeof spec.barrelOffset === 'number') ? spec.barrelOffset : 1.85) * 0.5;
@@ -9065,7 +9088,7 @@ function drawReloadRing(ctx){
     const spec = (typeof primaryWeaponSpec === 'function') ? primaryWeaponSpec(player) : null;
     if(spec && spec.type === 'clip' && player._clipState){
       const st = player._clipState;
-      const tip = gunTip(player);
+      const tip = muzzlePoint(player);
       const OFFSET_DIST = 20;
       const perpAngle = player.turretAngle - Math.PI / 2;
       const wp = worldToScreen(cam, tip.x + Math.cos(perpAngle) * OFFSET_DIST, tip.y + Math.sin(perpAngle) * OFFSET_DIST);
@@ -9124,7 +9147,7 @@ function drawReloadRing(ctx){
     return base * mult;
   })();
   if(!(dur > 0)) return;
-  const tip = gunTip(player);
+  const tip = muzzlePoint(player);
   // 偏移：垂直于炮塔方向（向左/向右均可，这里取向左 +90°），距离约 20px
   const OFFSET_DIST = 20;
   const perpAngle = player.turretAngle - Math.PI / 2;
@@ -10139,7 +10162,7 @@ function draw(){
   //   'default' = 虚线瞄准线 + 散布锥 + 炮口装填环（既有）；'crosshair' = 鼠标处实时散布圈
   //   + 装填弧 + 弹夹/双管状态（新）。曲射落点圈与两种样式无关（曲射语义），两样式都画。
   const aimStyle = (profile.settings && profile.settings.aimStyle === 'crosshair') ? 'crosshair' : 'default';
-  const gp = gunTip(player);
+  const gp = muzzlePoint(player);
   const aimA = player.turretAngle;
   const aimU = Math.cos(aimA), aimV = Math.sin(aimA);
 

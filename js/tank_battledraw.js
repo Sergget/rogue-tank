@@ -1658,6 +1658,14 @@ function drawTank(ctx, t){
      const _rgMult = (RULES && RULES.railgunFx && RULES.railgunFx.barrelWidMult) || 2.2;
      barrelWid *= _rgMult;
    }
+   // §4.226 炮口锚点：配置了锚点时炮管画到锚点——沿炮塔方向的长度 = 锚点 x − 炮塔前缘，横向偏移 = 锚点 y
+   //   （炮管仍与炮塔同轴，弹道方向不变）；未配置 ⇒ barrelLen / _anchorLat 保持原值，绘制逐位不变。
+   const _ma = t.muzzleAnchor;
+   let _anchorLat = 0;
+   if(_ma){
+     barrelLen = Math.max(0, _ma[0] - frontOff);
+     _anchorLat = _ma[1];
+   }
    const perpX = -barrelRayDy, perpY = barrelRayDx;
 
    // 开火后坐回弹（纯视觉）：recoilT 从 0.08 衰减到 0 时 sin(π·progress) 从 0 升到顶再回 0，
@@ -1671,8 +1679,9 @@ function drawTank(ctx, t){
      const _rc = Math.min(1, Math.max(0, _recoilT / 0.08));
      recoilOff = _recoilMag * Math.sin(Math.PI * _rc);
    }
-   const baseX = turCx + barrelRayDx*frontOff - barrelRayDx*recoilOff;
-   const baseY = turCy + barrelRayDy*frontOff - barrelRayDy*recoilOff;
+   let baseX = turCx + barrelRayDx*frontOff - barrelRayDx*recoilOff;
+   let baseY = turCy + barrelRayDy*frontOff - barrelRayDy*recoilOff;
+   if(_ma){ baseX += perpX*_anchorLat; baseY += perpY*_anchorLat; }
    const endX = baseX + barrelRayDx*barrelLen, endY = baseY + barrelRayDy*barrelLen;
 
    // 2026-09-15 W4：双管并排——主武器 double_barrel 时炮盾上并排绘制 2 根炮管（左右各偏移），
@@ -2300,6 +2309,17 @@ function secondaryTurretPose(t){
       if(off && isFinite(off.x) && isFinite(off.y)){ px = off.x; py = off.y; }
     }
   }
+  // §4.226 副武器锚点：配置了 mount / muzzleAnchor 时副炮塔装在安装点（车体局部 → 世界；mount 缺省 =
+  //   车体中心，与 secondaryAnchorOrigin 同口径），弹道起点与绘制同源；配置了 muzzleAnchor 时把发射点
+  //   （部件局部，+X 沿当前副塔角）交给绘制层，炮管画到发射点。未配置 ⇒ 位姿一字不变。
+  const _sa = t.secondaryWeaponAnchor;
+  if(_sa && (_sa.mount || _sa.muzzleAnchor)){
+    const _m = _sa.mount || [0, 0];
+    const _ha = t.hullAngle || 0;
+    const _ca = Math.cos(_ha), _sb = Math.sin(_ha);
+    px = t.x + _m[0]*_ca - _m[1]*_sb;
+    py = t.y + _m[0]*_sb + _m[1]*_ca;
+  }
   const angle = (typeof t.secondaryTurretAngle === 'number') ? t.secondaryTurretAngle : (t.turretAngle || 0);
   return {
     x: px, y: py, angle: angle,
@@ -2308,7 +2328,10 @@ function secondaryTurretPose(t){
     radius: Math.max(5, turWid * 0.5 * s),
     // 副炮塔炮管：比主炮短一截（按副武器削弱系数 0.75 的观感刻意略短）
     barrelLen: Math.max(10, t.turLen * 0.9 * s),
-    barrelWid: Math.max(2, turWid * 0.18 * s)
+    barrelWid: Math.max(2, turWid * 0.18 * s),
+    // §4.226：发射点（部件局部）；null = 未配置，绘制层按 barrelLen 画
+    muzzleLen: (_sa && _sa.muzzleAnchor) ? _sa.muzzleAnchor[0] : null,
+    muzzleOffY: (_sa && _sa.muzzleAnchor) ? _sa.muzzleAnchor[1] : null
   };
 }
 
@@ -2364,11 +2387,15 @@ function drawSecondaryTurret(ctx, t){
   ctx.strokeStyle = 'rgba(15,15,18,0.60)'; ctx.lineWidth = 1.2; ctx.stroke();
   // 副炮塔炮管（沿 pose.angle，从炮塔前缘伸出）
   const frontX = (verts ? (verts[0][0] * s) : pose.radius) * 0.6;
+  // §4.226：配置了发射点时炮管画到发射点（沿轴长度 = 发射点 x − 前缘，横向偏移 = 发射点 y）；否则原样。
+  const _hasMz = typeof pose.muzzleLen === 'number';
+  const _bl = _hasMz ? Math.max(0, pose.muzzleLen - frontX) : pose.barrelLen;
+  const _by = _hasMz ? (pose.muzzleOffY || 0) : 0;
   ctx.strokeStyle = shade(bCol, -12); ctx.lineWidth = pose.barrelWid; ctx.lineCap = 'butt';
-  ctx.beginPath(); ctx.moveTo(frontX, 0); ctx.lineTo(frontX + pose.barrelLen, 0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(frontX, _by); ctx.lineTo(frontX + _bl, _by); ctx.stroke();
   // 受光高光（与主炮塔 rim light 同向，避免「一块死色斑」）
   ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = Math.max(1, pose.barrelWid * 0.35);
-  ctx.beginPath(); ctx.moveTo(frontX, -pose.barrelWid * 0.5); ctx.lineTo(frontX + pose.barrelLen * 0.9, -pose.barrelWid * 0.5); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(frontX, _by - pose.barrelWid * 0.5); ctx.lineTo(frontX + _bl * 0.9, _by - pose.barrelWid * 0.5); ctx.stroke();
   ctx.restore();
   // 炮口闪光/曳光由开火路径（updateSecondaryTurret → fireActiveSecondary → shell）统一处理，
   // 这里只画静态外观，不额外叠特效（避免与主炮特效混淆）。

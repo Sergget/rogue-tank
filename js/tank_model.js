@@ -657,6 +657,36 @@ function applyTankConfig(tank, spec){
     tank.turWid = Math.max(1, maxY - minY);
     tank.turretAxis = { dx: ax, dy: ay };   // recorded for rollout/inspection; already applied above
   }
+  // 武器锚点（车库武器固化 · 第三批 §4.226）：挂到实体上供弹道 / 特效 / 绘制读取。
+  //   总开关 RULES.weaponAnchors.enabled=false 或字段缺省 ⇒ 置 null，消费方全部回退现行口径。
+  //   主炮锚点与 turret.verts 同坐标系（作者局部帧），这里做与 verts 相同的 -axis 平移，
+  //   换成运行时「局部原点 = 旋转轴」帧；副武器锚点是车体局部帧，无需平移。
+  //   形状判据走 tank_schema.js（isPoint2 / isFiniteNumber）：浏览器从 globalThis 取，Node 端 require 兜底；
+  //   两者都取不到（页面漏引 tank_schema.js）时用内联兜底，只为不崩——正常路径不会走到。
+  {
+    const g = (typeof globalThis !== 'undefined') ? globalThis : {};
+    const schema = (typeof g.isPoint2 === 'function' && typeof g.isFiniteNumber === 'function') ? g
+      : (typeof require !== 'undefined' ? require('./tank_schema.js') : null);
+    const isPt2 = schema ? (v) => schema.isPoint2(v)
+      : (v) => Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n));
+    const isNum = schema ? (v) => schema.isFiniteNumber(v) : (v) => typeof v === 'number' && Number.isFinite(v);
+    const app = spec.appearance || {};
+    const ma = app.primaryWeapon && app.primaryWeapon.muzzleAnchor;
+    const sw = app.secondaryWeapon || {};
+    if (typeof RULES !== 'undefined' && RULES.weaponAnchors && RULES.weaponAnchors.enabled === false) {
+      tank.muzzleAnchor = null;
+      tank.secondaryWeaponAnchor = null;
+    } else {
+      const axis = (spec.turret && spec.turret.axis) || null;
+      const ax = (axis && axis.dx) || 0, ay = (axis && axis.dy) || 0;
+      tank.muzzleAnchor = isPt2(ma) ? [ma[0] - ax, ma[1] - ay] : null;
+      tank.secondaryWeaponAnchor = {
+        mount: isPt2(sw.mount) ? [sw.mount[0], sw.mount[1]] : null,
+        angle: isNum(sw.angle) ? sw.angle : null,
+        muzzleAnchor: isPt2(sw.muzzleAnchor) ? [sw.muzzleAnchor[0], sw.muzzleAnchor[1]] : null
+      };
+    }
+  }
   // 拷贝而非引用（#B6）：spec 常驻 tankListData 缓存并被所有实体共享，
   // 直接引用会让下游的实例级几何改写（Boss scale ×s、炮塔前移等）原地污染源配置，
   // 导致后续节点/玩家加载到被改过的 pivot（跨节点炮塔逐渐前移的根因）。

@@ -58,6 +58,44 @@ function allyCommandConfig(override) {
   return Object.assign({}, ALLY_DEFAULTS, base, override || {});
 }
 
+/**
+ * 取 tank_schema.js 的导出函数（浏览器走全局脚本、Node 走 require）——本模块不硬依赖加载顺序。
+ * @param {string} name 导出名
+ * @returns {Function|null}
+ */
+function _schemaFn(name) {
+  const g = (typeof globalThis !== 'undefined') ? globalThis : {};
+  if (typeof g[name] === 'function') return g[name];
+  if (typeof require !== 'undefined') {
+    const s = require('./tank_schema.js');
+    if (s && typeof s[name] === 'function') return s[name];
+  }
+  return null;
+}
+
+/**
+ * 解析友军车型 id（序 8 ③，2026-12-25；阵营可用性 `availability.ally` 的唯一消费点）。
+ * 口径：
+ *   · 列表里没有配置 id（列表未就绪 / id 已删）⇒ 沿用配置 id，不因过滤误伤既有行为；
+ *   · 配置 id 标了 ally:false ⇒ 取列表内首个 ally 可用车型（id 字典序、排除 dummy）；
+ *   · 列表内无任何 ally 可用车型 ⇒ 返回 null，调用方不传配置、走页面既有缺省。
+ * @param {any} tankList 坦克配置表 { [id]: spec }
+ * @param {any} [cfg] allyCommandConfig() 结果（缺省取当前配置）
+ * @returns {string|null} 友军车型 id 或 null
+ */
+function allyTankIdFor(tankList, cfg) {
+  const c = cfg || allyCommandConfig();
+  const configured = c.allyTankId || ALLY_DEFAULTS.allyTankId;
+  const list = (tankList && typeof tankList === 'object') ? tankList : null;
+  if (!list || !Object.prototype.hasOwnProperty.call(list, configured)) return configured;
+  const tankAvailable = _schemaFn('tankAvailable');
+  const tankIdsForPool = _schemaFn('tankIdsForPool');
+  if (!tankAvailable || !tankIdsForPool) return configured;   // 契约层缺失 ⇒ 不过滤
+  if (tankAvailable(list[configured], 'ally') === true) return configured;
+  const ids = tankIdsForPool(list, 'ally', 'dummy').sort();
+  return ids.length ? ids[0] : null;
+}
+
 function initialPhase() {
   return 'moving';
 }
@@ -545,6 +583,7 @@ if (typeof module !== 'undefined' && module.exports) {
     ALLY_RADIAL,
     ALLY_DEFAULTS,
     allyCommandConfig,
+    allyTankIdFor,
     createAllyOrder,
     validateAllyOrder,
     resolveAllyTarget,

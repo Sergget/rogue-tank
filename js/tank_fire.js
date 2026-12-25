@@ -27,6 +27,14 @@ function _isHowitzerMode(t){
 }
 function _G(k, fb){ return (typeof globalThis!=='undefined'&&globalThis[k]!==undefined)?globalThis[k]:fb; }
 
+// §4.226 炮口锚点：取「炮口点」函数。页面不注入 gunTip 时用全局 muzzlePoint（无锚点原样返回
+//   gunTip，缺省路径逐位一致）；ctx 显式注入 gunTip 的调用方（单测 / 回放 harness）保持旧口径，
+//   除非同时注入 muzzlePoint。
+function _tipFn(c, gunTip){
+  const mp = c.muzzlePoint || (c.gunTip ? null : _G('muzzlePoint', null));
+  return mp ? function(s){ return mp(s); } : gunTip;
+}
+
 // #X5（2026-10-20 用户裁定「F = 曲射/直射切换」）：toggleHowitzer 的**惰性解析**——
 //   与 _isHowitzerMode 同款三层解析（浏览器全局 / Node require / 内联等价兜底）。
 //   ⚠️ 这里刻意**不写裸标识符** `toggleHowitzer`：`js/tank_weapons.js` 是 CommonJS 模块，
@@ -229,7 +237,7 @@ function firePrimaryShell(shooter, target, hitPref, ctx, lateralOffsetPx, dmgSca
   const dmgMult = (spec && typeof spec.damageMult === 'number') ? spec.damageMult : 1;
   let penMult = (spec && typeof spec.penMult === 'number') ? spec.penMult : 1;
   const speedMult = (spec && typeof spec.shellSpeedMult === 'number') ? spec.shellSpeedMult : 1;
-  const rootP = gunRoot(shooter), tipP = gunTip(shooter);
+  const rootP = gunRoot(shooter), tipP = _tipFn(c, gunTip)(shooter);
   const getAmmoCfg = c.computeAmmoConfig || _G('computeAmmoConfig', function (s, k) { return (R.ammoTypes && (R.ammoTypes[k] || R.ammoTypes.ap)) || { speed: 1, pen: 1, dmg: 1, spread: 1 }; });
   const ammo = getAmmoCfg(shooter, shooter.ammoKey);
   // #7（2026-10-15）：电磁炮的穿透/加穿深只对动能弹生效——HE/HEAT（noBounce）只吃弹速和精度加成
@@ -262,7 +270,8 @@ function firePrimaryShell(shooter, target, hitPref, ctx, lateralOffsetPx, dmgSca
   // 2026-09-15 W6：autocannon 视觉炮管略短（barrelLenMult<1）——炮口/特效/弹道起点沿炮塔方向
   // 回缩 (1−barrelLenMult)×炮管可视长度，与 tank_battledraw.js 绘制同源，避免「炮口悬空」；
   // tank 级炮管贯穿掩体判定（gunRoot→gunTip 全长）保持不变。
-  if (spec && spec.type === 'autocannon') {
+  // §4.226：配置了炮口锚点时锚点即炮口，不再按 autocannon 视觉炮管回缩（锚点是权威口径）。
+  if (spec && spec.type === 'autocannon' && !shooter.muzzleAnchor) {
     const lenMult = (typeof spec.barrelLenMult === 'number') ? spec.barrelLenMult : 0.8;
     if (lenMult < 1) {
       const pct = Math.max(0, Math.min(3, ((shooter.barrel && shooter.barrel.len) || 120) / 100));
@@ -834,7 +843,7 @@ function fireTank(shooter, target, hitPref, ctx, salvo){
   if(!gunRoot||!gunTip||!find) return _rej(shooter, 'no-wiring');
   // #W-I（2026-10-19）：榴弹炮曲射**豁免炮口贯穿预检**——弹道是抛物落点，出膛段贴掩体
   //   不代表落点被挡（可行性结论第 2 问：预检与弹道类型无关，曲射需单独豁免）。
-  const rootP=gunRoot(shooter), tipP=gunTip(shooter);
+  const rootP=gunRoot(shooter), tipP=_tipFn(c, gunTip)(shooter);
   const barrelCovers=(_isHowitzerMode(shooter)) ? [] : find(rootP.x,rootP.y,tipP.x,tipP.y);
   const solid=barrelCovers.find(function(v){ const m=T[v.cover.tier]&&T[v.cover.tier].mode; return m==='solid'||m==='single'; });
   if(solid){
@@ -964,7 +973,7 @@ function tryFire(ctx, salvo){
   //   ⚠ target=null 传给 fireTank/firePrimaryShell 安全：函数体内 target 只进 shell 记录，
   //   无解引用。这使直射与曲射（#W-I target=null 合法）语义对齐：**开火不需要目标**。
   const hasTarget = !!target;
-  const tipP=gunTip(player);
+  const tipP=_tipFn(c, gunTip)(player);
   const aimA=player.turretAngle, aimU=Math.cos(aimA), aimV=Math.sin(aimA);
   const aimHits=hasTarget ? raycast(tipP.x,tipP.y,aimU,aimV,target) : [];
   const hitPref=aimPref(tipP.x,tipP.y,aimU,aimV,mouseWorld.x,mouseWorld.y,aimHits,(R.aim&&R.aim.partProbe)||12);
@@ -1029,7 +1038,7 @@ function computeSolution(ctx){
   const R=_rules(c), T=_tiers(c);
   if(!player||!gunRoot||!gunTip||!raycast) return {blocked:'no-player'};
   const target=nearest(player);
-  const rp=gunRoot(player), gp=gunTip(player);
+  const rp=gunRoot(player), gp=_tipFn(c, gunTip)(player);
   const ox=gp.x, oy=gp.y, dx=Math.cos(player.turretAngle), dy=Math.sin(player.turretAngle);
   if(find){
     const bc=find(rp.x,rp.y,gp.x,gp.y);

@@ -165,9 +165,9 @@
 
 **详见**：[内容工具与 appearance · 设计器三项](./editor/appearance-aimspeed.md#设计器三项15)
 
-## 9. 设计器武器配置端（2026-10-29 裁定，**设计预留 / 未落地**）
+## 9. 设计器武器配置端（2026-10-29 裁定，**部分落地**）
 
-> **本节是设计预留，不是现状。** 设计器从「几何 / 装甲 / 炮管炮盾 / 外观件」扩展为**武器完整配置端**：主副武器选型 + 机制参数赋值、自动塔攻/防参数、弹种环第二武器；新增两个外部 JSON 契约——`availability: {player, ally, enemy}`（三池过滤互不串扰）与 `appearance.primaryWeapon.muzzleAnchor` / `secondaryWeapon.mount`（炮弹生成与特效按实例锚点，缺省回退 `gunTip`）。**代码零落地**——设计器当前只有「主炮模式」下拉。
+> 设计器从「几何 / 装甲 / 炮管炮盾 / 外观件」扩展为**武器完整配置端**：主副武器选型 + 机制参数赋值、自动塔攻/防参数、弹种环第二武器；新增两个外部 JSON 契约——`availability: {player, ally, enemy}`（三池过滤互不串扰）与 `appearance.primaryWeapon.muzzleAnchor` / `secondaryWeapon.mount`（炮弹生成与特效按实例锚点，缺省回退 `gunTip`）。**已落地（2026-12-25）**：契约层（§4.224）、设计器面板 + 导出（§4.225）、运行时读取点（§4.226）；**未落地**：武器选型 / 参数赋值面板与试射预览。
 
 **详见**：[设计器武器配置端](./editor/designer-weapon-config.md)（含「落地状态」表与「实施入口」的契约→消费方映射）
 

@@ -124,6 +124,7 @@
 <script src="js/tank_rules.js"></script>
 <script src="js/tank_perf.js"></script>
 <script src="js/tank_utils.js"></script>
+<script src="js/tank_schema.js"></script>
 <script src="js/tank_geometry.js"></script>
 <script src="js/tank_halfgeom.js"></script>
 <script src="js/tank_model.js"></script>
@@ -571,8 +572,15 @@ function bearingLabel(a){
   }
   return best;
 }
+// 序 8 ③（2026-12-25）：按阵营可用性过滤车型 id（契约层未加载 ⇒ 不过滤，保持旧行为）
+function poolTankIds(pool, list){
+  const src = list || tankListData || {};
+  const all = Object.keys(src);
+  if(typeof tankAvailable !== 'function') return all;
+  return all.filter(id => tankAvailable(src[id], pool) === true);
+}
 function enemyTankIds(){
-  return Object.keys(tankListData).filter(id => id !== 'dummy');
+  return poolTankIds('enemy').filter(id => id !== 'dummy');
 }
 
 /** 点是否落在矩形掩体内（无 verts 的掩体走这条：full / wall / tree / bush 等多数是矩形 OBB）。 */
@@ -699,7 +707,7 @@ function scaleAllyHp(t){
 function reinforceAllies(n, salt){
   if(n <= 0 || !player) return 0;
   const rng = createRNG((SEED + 977 * (salt || 1)) | 0);
-  const allyTankId = (RULES.allyCommand && RULES.allyCommand.allyTankId) || null;
+  const allyTankId = (typeof allyTankIdFor === 'function') ? allyTankIdFor(tankListData, RULES.allyCommand) : ((RULES.allyCommand && RULES.allyCommand.allyTankId) || null);
   let added = 0;
   for(let i = 0; i < n; i++){
     let x = 0, y = 0, ok = false;
@@ -866,7 +874,7 @@ let fireCtx = null;
 
 function buildEnemies(gen, tanks){
   const rng = createRNG((SEED + 4241) | 0);
-  const ids = Object.keys(tanks).filter(id => id !== 'dummy');
+  const ids = poolTankIds('enemy', tanks).filter(id => id !== 'dummy');
   const px = gen.w * 0.12, py = gen.h * 0.5;
   const list = [];
   for(let i = 0; i < 6; i++){
@@ -912,7 +920,7 @@ function initWorld(){
     playerSpawn: { x: gen.w * 0.25, y: gen.h * 0.5 },
     enemies: encEnabled ? [] : buildEnemies(gen, tankListData),
   };
-  spawnPoint = { x: node.playerSpawn.x, y: node.playerSpawn.y };  const ids = Object.keys(tankListData);
+  spawnPoint = { x: node.playerSpawn.x, y: node.playerSpawn.y };  const ids = poolTankIds('player');
   const playerTankId = ids[0];
   player = spawnTank({ id: 'player', team: 'player', x: node.playerSpawn.x, y: node.playerSpawn.y, hullAngle: 0, turretAngle: 0, heightClass: 'medium' });
   if(playerTankId) applyTankConfig(player, tankListData[playerTankId]);
@@ -954,7 +962,7 @@ function initWorld(){
   });
 
   // 友军编队（R1 切片保留 2 辆用于验证指挥）
-  const allyTankId = (RULES.allyCommand && RULES.allyCommand.allyTankId) || playerTankId;
+  const allyTankId = (typeof allyTankIdFor === 'function') ? allyTankIdFor(tankListData, RULES.allyCommand) : ((RULES.allyCommand && RULES.allyCommand.allyTankId) || playerTankId);
   for(const spec of allySquadSpecs(node, 'standard', RULES.allyCommand)){
     const t = spawnTank({ id: spec.id, team: spec.team, x: spec.x, y: spec.y, hullAngle: 0, turretAngle: 0, heightClass: spec.heightClass });
     t.nodeSpawn = true;

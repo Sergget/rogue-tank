@@ -96,6 +96,7 @@
 
 <script src="js/tank_rules.js"></script>
 <script src="js/tank_utils.js"></script>
+<script src="js/tank_schema.js"></script>
 <script src="js/tank_geometry.js"></script>
 <script src="js/tank_halfgeom.js"></script>
 <script src="js/tank_model.js"></script>
@@ -152,6 +153,8 @@ function tankItems(){
   if(!tanksData) return [];
   return Object.keys(tanksData)
     .filter(id => id !== 'dummy')     // 靶车不是可图鉴车型（与 bench 旧图鉴口径一致）
+    // 序 8 ③（2026-12-25）：图鉴按敌方池过滤（availability.enemy=false 的车不出现在图鉴）
+    .filter(id => typeof tankAvailable !== 'function' || tankAvailable(tanksData[id], 'enemy') === true)
     .sort()
     .map(id => ({ kind:'tank', id, name: tanksData[id].name || id }));
 }
@@ -319,7 +322,7 @@ function fetchJson(url){
 }
 
 Promise.all([
-  fetchJson('/api/tanks').catch(err => { console.warn('无法读取 /api/tanks:', err && err.message); return null; }),
+  fetchJson('/api/tanks?pool=enemy').catch(err => { console.warn('无法读取 /api/tanks?pool=enemy:', err && err.message); return null; }),
   fetchJson('/api/bosses').catch(err => { console.warn('无法读取 /api/bosses:', err && err.message); return null; })
 ]).then(([tanks, bosses]) => {
   tanksData = tanks; bossesData = bosses;

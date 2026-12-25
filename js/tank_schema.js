@@ -101,8 +101,9 @@ const FIELD_ROWS = [
 // 外部 JSON 契约（车库武器固化 · 契约层，2026-12-25 §4.224）
 //   设计口径：specs/editor/designer-weapon-config.md「阵营可用性字段 availability」与
 //   「武器外观与发射点位」。**纯增量**：既有 6 台不带这些字段 ⇒ 全部缺省，行为与改动前逐位一致。
-//   **本层只登记与校验，不改任何运行时读取点** —— 三池过滤（玩家车库 / 友军池 / 敌方池）与
+//   **本层只登记、校验与规范化，不改任何运行时读取点** —— 三池过滤（玩家车库 / 友军池 / 敌方池）与
 //   弹道起点跟随锚点是后续批次；这里的作用是「契约一次定死，旧代码不会读到半截新格式」。
+//   规范化读写（`normalize*` / `*ForExport`，§4.225 起）只给设计器面板与导出用，运行时模块不引用。
 // =====================================================================================
 
 // availability 的三个键（三布尔独立；整块缺省 = 全 true）
@@ -125,6 +126,14 @@ const CONTRACT_PARENT_BLOCKS = ['appearance', 'appearance.primaryWeapon', 'appea
 
 function isPlainObject(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function isPoint2(v) {
+  return Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n));
+}
+
+function isFiniteNumber(v) {
+  return typeof v === 'number' && Number.isFinite(v);
 }
 
 function getPath(obj, path) {
@@ -175,16 +184,135 @@ function validateTank(spec) {
     const v = getPath(spec, f.path);
     if (v === undefined) continue;
     if (f.type === 'point2') {
-      const good = Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n));
-      if (!good) errors.push(`${f.path} 必须是 [x, y] 两个有限数字`);
+      if (!isPoint2(v)) errors.push(`${f.path} 必须是 [x, y] 两个有限数字`);
     } else if (f.type === 'num') {
-      if (typeof v !== 'number' || !Number.isFinite(v)) errors.push(`${f.path} 必须是有限数字`);
+      if (!isFiniteNumber(v)) errors.push(`${f.path} 必须是有限数字`);
     }
   }
 
   return { ok: errors.length === 0, errors };
 }
 
+// =====================================================================================
+// 契约字段的规范化读写（设计器面板与导出共用；纯函数、零 DOM，2026-12-25 §4.225）
+//   设计器不自己拼 `availability` / `appearance.*Weapon` 的键名：读走 normalize*、写走 *ForExport，
+//   形状规则只有这一处实现 ⇒ 面板导出的结果必然过 validateTank。
+//   坐标帧（唯一口径，细则见 specs/editor/designer-weapon-config.md）：
+//     primaryWeapon.muzzleAnchor   炮塔**作者局部帧**（与 JSON 的 turret.verts 同一坐标系）
+//     secondaryWeapon.mount        车体局部帧（与 hull.verts 同一坐标系）
+//     secondaryWeapon.angle        弧度；部件 +X 轴相对车体的夹角
+//     secondaryWeapon.muzzleAnchor 部件局部帧（原点 = mount，+X 沿 angle 方向）
+// =====================================================================================
+
+/**
+ * 读：把外部 JSON 的 `availability` 归一为恰好三个布尔。
+ * 整块缺省 / 非对象 / 某键非布尔 ⇒ 该键取 `true`（与「缺省全 true」同口径；
+ * 非法值由 `validateTank` 在入库侧拒绝，这里只保证面板拿到的一定是布尔）。
+ * @param {any} raw `spec.availability`（可为 undefined）
+ * @returns {{player: boolean, ally: boolean, enemy: boolean}}
+ */
+function normalizeAvailability(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  // 逐键写出（不走 for 循环）：返回类型是固定三键对象，tsc 不会把 `{}` 推断成它
+  return { player: src.player !== false, ally: src.ally !== false, enemy: src.enemy !== false };
+}
+
+/**
+ * 写：三个布尔全 `true` 时返回 `null`（不写键，避免给既有 JSON 加字段）；
+ * 否则返回恰好三个布尔的对象。
+ * @param {any} av 面板状态（三个布尔；非法值按 `true` 归一）
+ * @returns {{player: boolean, ally: boolean, enemy: boolean}|null}
+ */
+function availabilityForExport(av) {
+  const n = normalizeAvailability(av);
+  return AVAILABILITY_KEYS.every(k => n[k]) ? null : { player: n.player, ally: n.ally, enemy: n.enemy };
+}
+
+/**
+ * 面板状态对象的空形状：每个锚点字段 `null` = 不写该键。
+ * @returns {{primaryMuzzle: number[]|null, secondaryMount: number[]|null, secondaryAngle: number|null, secondaryMuzzle: number[]|null}}
+ */
+function emptyWeaponAnchors() {
+  return { primaryMuzzle: null, secondaryMount: null, secondaryAngle: null, secondaryMuzzle: null };
+}
+
+/**
+ * 读：把 `spec.appearance` 里的武器锚点归一为面板状态（每个字段缺省或形状非法 ⇒ `null`）。
+ * 返回的都是新对象 / 新数组，不与入参共享引用。
+ * @param {any} appearance `spec.appearance`
+ * @returns {ReturnType<typeof emptyWeaponAnchors>}
+ */
+function normalizeWeaponAnchors(appearance) {
+  const app = isPlainObject(appearance) ? appearance : {};
+  const pw = isPlainObject(app.primaryWeapon) ? app.primaryWeapon : {};
+  const sw = isPlainObject(app.secondaryWeapon) ? app.secondaryWeapon : {};
+  const point = v => (isPoint2(v) ? [v[0], v[1]] : null);
+  return {
+    primaryMuzzle: point(pw.muzzleAnchor),
+    secondaryMount: point(sw.mount),
+    secondaryAngle: isFiniteNumber(sw.angle) ? sw.angle : null,
+    secondaryMuzzle: point(sw.muzzleAnchor)
+  };
+}
+
+/**
+ * 写：面板状态 → 要并入 `appearance` 的块；一个字段都没设时返回 `null`（不写键）。
+ * `appearance`（可选）只用于保留 `primaryWeapon` / `secondaryWeapon` 块里本层不认识的兄弟键
+ * （#L3 同类教训：读取→保存不得删掉面板未管理的键）；某块没有任何受管字段时不写出该块。
+ * @param {any} anchors 面板状态（`normalizeWeaponAnchors` 的返回形状）
+ * @param {any} [appearance] 载入时的 `spec.appearance`
+ * @returns {{primaryWeapon?: object, secondaryWeapon?: object}|null}
+ */
+function weaponAnchorsForExport(anchors, appearance) {
+  const a = isPlainObject(anchors) ? anchors : {};
+  const app = isPlainObject(appearance) ? appearance : {};
+  const out = {};
+  if (isPoint2(a.primaryMuzzle)) {
+    const block = isPlainObject(app.primaryWeapon) ? Object.assign({}, app.primaryWeapon) : {};
+    block.muzzleAnchor = [a.primaryMuzzle[0], a.primaryMuzzle[1]];
+    out.primaryWeapon = block;
+  }
+  const sec = {};
+  if (isPoint2(a.secondaryMount)) sec.mount = [a.secondaryMount[0], a.secondaryMount[1]];
+  if (isFiniteNumber(a.secondaryAngle)) sec.angle = a.secondaryAngle;
+  if (isPoint2(a.secondaryMuzzle)) sec.muzzleAnchor = [a.secondaryMuzzle[0], a.secondaryMuzzle[1]];
+  if (Object.keys(sec).length) {
+    const block = isPlainObject(app.secondaryWeapon) ? Object.assign({}, app.secondaryWeapon) : {};
+    out.secondaryWeapon = Object.assign(block, sec);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * 某车型在某池里是否可用（`availability` 缺省 = 全 `true`）。
+ * 未知池名一律 `false`——拼错池名会让列表变空（看得见的失败），而不是静默放行。
+ * @param {any} spec `tanks/<id>.json` 解析后的对象（可为 undefined）
+ * @param {string} pool `player` / `ally` / `enemy`
+ * @returns {boolean}
+ */
+function tankAvailable(spec, pool) {
+  if (!AVAILABILITY_KEYS.includes(pool)) return false;
+  return normalizeAvailability(spec && spec.availability)[pool] === true;
+}
+
+/**
+ * 车型表按池过滤后的 id 列表（保持入参键序）。
+ * @param {any} tankList `{ id: spec }`（可为 null）
+ * @param {string} pool `player` / `ally` / `enemy`
+ * @param {string|string[]} [exclude] 额外排除的 id（如靶车 `dummy`）
+ * @returns {string[]}
+ */
+function tankIdsForPool(tankList, pool, exclude) {
+  if (!tankList || typeof tankList !== 'object') return [];
+  const ex = Array.isArray(exclude) ? exclude : (exclude ? [exclude] : []);
+  return Object.keys(tankList).filter(id => !ex.includes(id) && tankAvailable(tankList[id], pool));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { MUZZLES, EVAC, TEXTURES, FIELD_ROWS, AVAILABILITY_KEYS, CONTRACT_FIELDS, validateTank };
+  module.exports = {
+    MUZZLES, EVAC, TEXTURES, FIELD_ROWS, AVAILABILITY_KEYS, CONTRACT_FIELDS, validateTank,
+    isPoint2, isFiniteNumber,
+    normalizeAvailability, availabilityForExport, emptyWeaponAnchors, normalizeWeaponAnchors, weaponAnchorsForExport,
+    tankAvailable, tankIdsForPool
+  };
 }

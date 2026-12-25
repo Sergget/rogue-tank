@@ -1122,6 +1122,15 @@ const RULES = {
   // 敌人/友军 AI（P-10 / DEVELOPMENT.md §6 条目 7）：双态行为 + 友军据点消极防御。
   // 现已扩展为多态战术状态机（P-19）：状态包括 Stunned/Flank/Defensive/Search/Patrol。
   // 消费方：js/tank_ai.js（aiDecide）。
+  // --- 武器锚点（车库武器固化 · 第三批 §4.226，2026-12-25）---
+  // 主炮炮口锚点 / 副武器安装点与发射点的**总开关**（细则归口 specs/editor/designer-weapon-config.md
+  // 「锚点坐标帧与导出规则」）。
+  //   true（缺省）：applyTankConfig 把 tanks/<id>.json 的 appearance.primaryWeapon.muzzleAnchor 与
+  //     appearance.secondaryWeapon.{mount,angle,muzzleAnchor} 挂到实体上，弹道与特效起点跟随锚点。
+  //   false：实体不带锚点 ⇒ 全部回退现行口径（主炮 gunTip、副武器原起点），与改动前逐位一致。
+  //   既有 6 台不带锚点字段，开关取哪边都不改变它们的行为。
+  weaponAnchors: { enabled: true },
+
   // --- A0 友军指挥（2026-10-27，§4.148）---
   // 六命令 focus/move/follow/hold/retreat/flank 的参数唯一口径。
   // 消费方：js/tank_ally_command.js（纯逻辑）→ tank_ai.js 决策 / battle 开火目标。

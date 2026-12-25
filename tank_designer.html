@@ -74,7 +74,17 @@
           <option value="howitzer">曲射（榴弹炮模式）</option>
         </select>
       </div>
+
       <div class="hint-text" style="font-size:10px; color:var(--text-dim);">曲射模式<b>实际由副武器槽承载</b>：导出写 <span class="mono">weapons.secondary = { type: "howitzer" }</span>（运行时 <span class="mono">isHowitzerMode</span> 据此把主炮切曲射弹道，F 键切换直射/曲射）；直射模式不写 <span class="mono">weapons</span> 键。曲射落点受散布与地形影响，不适合精确点名。<br>限制：曲射并非新增主炮类型——主炮仍走 <span class="mono">weapons.primary</span>；副武器槽被此模式占用后不能再装其它副武器（要换回需先切回「直射」）。</div>
+    </div>
+
+    <!-- 车库武器固化 · 第二批（2026-12-25 §4.225）：阵营可用性 availability -->
+    <div class="section panel-data">
+      <h3>阵营可用性 Availability</h3>
+      <div class="prop-row"><span class="lbl">玩家车库</span><input type="checkbox" id="avail-player" checked style="width:16px;"></div>
+      <div class="prop-row"><span class="lbl">友军池</span><input type="checkbox" id="avail-ally" checked style="width:16px;"></div>
+      <div class="prop-row"><span class="lbl">敌方池</span><input type="checkbox" id="avail-enemy" checked style="width:16px;"></div>
+      <div class="hint-text" style="font-size:var(--fs-xs); color:var(--text-dim);">三个勾选框互相独立。三个全勾（缺省）时<b>不写</b> <span class="mono">availability</span> 键；只要有一个取消勾选，导出就写 <span class="mono">availability: {player, ally, enemy}</span> 三个布尔。运行时三池过滤在第三批接入，当前只影响导出。</div>
     </div>
 
     <div class="section panel-armor">
@@ -383,8 +393,36 @@
       <div class="hint-text" style="font-size:10px; color:var(--text-dim);">相对车体中心的偏移（local 单位）。留空样式=用内置默认位置</div>
     </div>
 
+    <!-- 车库武器固化 · 第二批（2026-12-25 §4.225）：武器锚点 -->
+    <div class="section panel-appearance">
+      <h3>武器锚点 Weapon Anchors</h3>
+      <div class="prop-row"><span class="lbl">主炮炮口锚点</span><input type="checkbox" id="waPrimaryOn" style="width:16px;"></div>
+      <div class="prop-row"><span class="lbl">X / Y</span>
+        <input type="number" id="waPrimaryX" step="0.5" style="width:64px;" title="炮塔局部坐标 X（+前）" disabled>
+        <input type="number" id="waPrimaryY" step="0.5" style="width:64px;" title="炮塔局部坐标 Y（+右）" disabled>
+      </div>
+      <div class="btnrow"><button id="waPrimaryTipBtn">取炮口尖端</button></div>
+      <div class="hint-text" style="font-size:var(--fs-xs); color:var(--text-dim);">炮塔局部坐标（与导出的 <span class="mono">turret.verts</span> 同一坐标系，+X 前 / +Y 右）。勾选后导出 <span class="mono">appearance.primaryWeapon.muzzleAnchor</span>；不勾选则不写该字段（运行时按炮管几何实时算炮口）。双管时锚点取两管中线上的炮口尖端。</div>
+      <div class="prop-row"><span class="lbl">副武器安装点</span><input type="checkbox" id="waSecMountOn" style="width:16px;"></div>
+      <div class="prop-row"><span class="lbl">X / Y</span>
+        <input type="number" id="waSecMountX" step="0.5" style="width:64px;" title="车体局部坐标 X（+前）" disabled>
+        <input type="number" id="waSecMountY" step="0.5" style="width:64px;" title="车体局部坐标 Y（+右）" disabled>
+      </div>
+      <div class="prop-row"><span class="lbl">副武器朝向 °</span><input type="checkbox" id="waSecAngleOn" style="width:16px;">
+        <input type="number" id="waSecAngle" step="5" placeholder="0" style="width:64px;" title="部件 +X 轴相对车体的夹角（界面填角度，导出写弧度）" disabled>
+      </div>
+      <div class="prop-row"><span class="lbl">副武器发射点</span><input type="checkbox" id="waSecMuzzleOn" style="width:16px;"></div>
+      <div class="prop-row"><span class="lbl">X / Y</span>
+        <input type="number" id="waSecMuzzleX" step="0.5" style="width:64px;" title="部件局部坐标 X（沿朝向）" disabled>
+        <input type="number" id="waSecMuzzleY" step="0.5" style="width:64px;" title="部件局部坐标 Y" disabled>
+      </div>
+      <div class="hint-text" style="font-size:var(--fs-xs); color:var(--text-dim);">安装点 = 车体局部坐标；朝向 = 部件 +X 轴相对车体的夹角（界面填角度，导出写弧度）；发射点 = 部件局部坐标（原点为安装点，+X 沿朝向）。三个字段各自独立，勾选才导出。画布上以品红标主炮炮口锚点、青色标副武器安装点 / 朝向 / 发射点。</div>
+    </div>
+
     <!-- #3（2026-10-15）：暂时停用游戏精灵面板 -->
-    <div class="section panel-appearance" style="display:none !important;">
+    
+
+<div class="section panel-appearance" style="display:none !important;">
       <h3>整车精灵 Sprite（已停用）</h3>
       <div class="prop-row"><span class="lbl">游戏中启用精灵</span><input type="checkbox" id="sp-enabled" style="width:16px;"></div>
       <div class="prop-row"><span class="lbl">画布显示精灵</span><input type="checkbox" id="sp-preview" style="width:16px;"></div>
@@ -455,6 +493,7 @@
 <script src="js/tank_model.js"></script>
 <script src="js/tank_presets.js"></script>
 <script src="js/tank_listio.js"></script>
+<script src="js/tank_schema.js"></script>
 <script src="designer.js"></script>
 </body>
 </html>
