@@ -9,6 +9,9 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+// 车库武器固化 · 契约层（2026-12-25 §4.224）：坦克配置入库前的外部契约校验
+//   （availability / appearance.* 武器锚点）。既有 6 台不带这些字段 ⇒ 全部通过，行为不变。
+const { validateTank } = require('./js/tank_schema.js');
 
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT) || 8000;
@@ -117,6 +120,16 @@ function handleContentApi(req, res, urlPath, prefix, dir){
           res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ success: false, error: `body.id (${spec.id}) 与路径 id (${id}) 不一致` }));
           return;
+        }
+        // 契约层：坦克配置入库前必须通过 validateTank（拒绝非法 availability / 锚点）。
+        //   只对 /api/tanks 生效；cards / bosses 仍走原有「JSON 合法即可」口径。
+        if (prefix === '/api/tanks') {
+          const v = validateTank(spec);
+          if (!v.ok) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ success: false, error: '契约字段校验失败：' + v.errors.join('；') }));
+            return;
+          }
         }
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         const tmp = file + '.tmp';

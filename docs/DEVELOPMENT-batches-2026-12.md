@@ -268,3 +268,31 @@ D5 日志暴露三个不影响采样、但会误导判读的汇总问题：victo
 - `npm run test:browser` → **九链全绿**（exit 0，0 条 FAIL）。
 - `node scripts/wiki-check.js` → `files=108 pages=78 links=1992 broken=0 anchors=997 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
 - 现行口径已同步 `specs/combat/node-mission-types.md`（新增「M3-J 数值校准」节；适用版本改为混装——机制与时长类参数为现行、得分/抽样类仍设计预留）；`PLAN.md` §2.10 序 7 已删除并归档（`docs/archive/2026-12.md` + `docs/ARCHIVE.md` 索引）；`DEVELOPMENT.md` §3 与 `AGENTS.md` §5 指针同步。`#AB10` **保持开放**（两个未关闭原因不变：自然生存 `HEAL=0` 未验证、高难度样本不足）。下一步 = 序 8 车库武器固化（D6，已裁定、未排期）。
+
+## §4.224 车库武器固化 · 第一批：外部 JSON 契约层（availability / 武器锚点）登记与入库校验（2026-12-25）
+
+**前置**：§4.223 收口后按 `PLAN.md` §2.10 序 8 开工（D6：车库武器固化排在 MS3 之后、M2 之前）。`specs/editor/designer-weapon-config.md`「实施入口」把顺序定死——先契约与 schema，再改运行时，最后批量填数据；本批只做第一步。细则归口 `specs/editor/designer-weapon-config.md`。
+
+### 1) 结论
+
+- `js/tank_schema.js` 新增契约登记（`AVAILABILITY_KEYS` / `CONTRACT_FIELDS`）与纯函数 `validateTank(spec)`（返回 `{ ok, errors }`）。
+- `server.js` 在 `POST|PUT /api/tanks/<id>` 入库前调 `validateTank`：不通过返回 400 且**不落盘**；cards / bosses 仍走原有「JSON 合法即可」口径。
+- **运行时零改动**：三池过滤（玩家车库 / 友军池 / 敌方池）与「弹道起点跟随锚点」都没接；六个运行时模块的代码里不出现契约字段名（`test-schema` ②b 锁住，防半落地）。
+- 既有 6 台不带契约字段 ⇒ 全部通过校验，行为与改动前逐位一致。
+
+### 2) 契约规则
+
+- `availability`：整块缺省合法（= 全 `true`）；一旦出现必须**恰好三个布尔**——缺键、未知键（防拼错键名静默放行）、非布尔值一律拒绝。
+- `appearance.primaryWeapon.muzzleAnchor` / `appearance.secondaryWeapon.mount` / `.muzzleAnchor`：出现时必须是 `[x, y]` 两个有限数字；`appearance.secondaryWeapon.angle`：有限数字；父级块（`appearance` / `primaryWeapon` / `secondaryWeapon`）出现时必须是对象；`appearance` 下其它子键（既有 6 台的 `cupola` / `engineDeck`）不受影响。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`（exit 0）；`tsc --noEmit` 零输出（exit 0）。首轮 `tsc` 报 2 条 `TS2339: Property 'availability' does not exist on type 'object'`（JSDoc 标 `object` 的参数不能直接点取属性），改为过 `isPlainObject` 后取别名，修复后复跑零输出；其余三链在修复后重跑。
+- `npm test` → **89 通过 / 0 失败 / 89 项 / 165.5s**（exit 0）。新增 `scripts/test-schema.js` 38 条：契约登记 3、既有 6 台零回归 4、运行时未读契约字段 1、正向 4、负向 19 + 防恒真 1、服务端真实 HTTP（非法 400 不落盘 / 合法 200 落盘 / 清理）6。
+- `npm run test:browser` → **九链全绿**（exit 0，0 条 FAIL）。
+- `node scripts/wiki-check.js` → `files=108 pages=78 links=1992 broken=0 anchors=997 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
+- 现行口径已同步 `specs/editor/designer-weapon-config.md`（适用版本改混装，两项契约字段标「契约层已落地」）与 `specs/combat/weapon-binding.md`（落地状态例外注记）；`PLAN.md` §2.10 序 8 完成门已按实施入口拆成五批；`DEVELOPMENT.md` §3 与 `AGENTS.md` §5 指针同步。
+
+### 4) 后续批次（`PLAN.md` §2.10 序 8 已按实施入口拆成五批）
+
+② 设计器面板与导出（三个勾选框 / 锚点控件）→ ③ 运行时读取点（`availability` 三池过滤互不串扰、锚点弹道与特效起点、缺省回退 `gunTip` 逐位一致）→ ④ 型别池 6 型 / 右键交互 / smoke 标配 / 反炮兵雷达 → ⑤ 22+4 配表。

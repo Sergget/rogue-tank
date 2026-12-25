@@ -26,6 +26,7 @@ const TESTS = [
   'scripts/test-covers.js',
   'scripts/test-cover-probe.js',      // 2026-10-29 B1：前向探测原语（tierBlocksMove 同源 / 实体不是地形 / 栅格同口径）
   'scripts/test-tanks.js',
+  'scripts/test-schema.js',            // 2026-12-25 §4.224：外部 JSON 契约（availability / 武器锚点）校验 + 入库拒绝
   'scripts/test-hitpart.js',
   'scripts/test-tankcollision.js',
   // 2026-10-19 #AGENT：这两个文件早就在磁盘上却从未登记，属「孤儿测试」——永不执行、坏了没人发现。

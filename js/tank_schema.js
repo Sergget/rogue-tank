@@ -97,6 +97,94 @@ const FIELD_ROWS = [
   { label:'炮塔枢轴 dy',path:'turret.pivot.dy',    type:'num', group:'misc' }
 ];
 
+// =====================================================================================
+// 外部 JSON 契约（车库武器固化 · 契约层，2026-12-25 §4.224）
+//   设计口径：specs/editor/designer-weapon-config.md「阵营可用性字段 availability」与
+//   「武器外观与发射点位」。**纯增量**：既有 6 台不带这些字段 ⇒ 全部缺省，行为与改动前逐位一致。
+//   **本层只登记与校验，不改任何运行时读取点** —— 三池过滤（玩家车库 / 友军池 / 敌方池）与
+//   弹道起点跟随锚点是后续批次；这里的作用是「契约一次定死，旧代码不会读到半截新格式」。
+// =====================================================================================
+
+// availability 的三个键（三布尔独立；整块缺省 = 全 true）
+const AVAILABILITY_KEYS = ['player', 'ally', 'enemy'];
+
+// 契约字段登记表：path = tank_list 条目内的点路径；type 决定校验方式。
+//   boolTriple — 整块缺省合法；一旦出现必须是**恰好三个布尔**（缺键 / 多键 / 非布尔都拒绝）
+//   point2     — [x, y] 两个有限数字（炮塔 / 车体局部坐标）
+//   num        — 有限数字
+const CONTRACT_FIELDS = [
+  { path: 'availability', type: 'boolTriple', keys: AVAILABILITY_KEYS },
+  { path: 'appearance.primaryWeapon.muzzleAnchor', type: 'point2' },
+  { path: 'appearance.secondaryWeapon.mount', type: 'point2' },
+  { path: 'appearance.secondaryWeapon.angle', type: 'num' },
+  { path: 'appearance.secondaryWeapon.muzzleAnchor', type: 'point2' },
+];
+
+// 契约字段的父级块：出现就必须是对象（否则点路径取不到值，会静默放过畸形数据）。
+const CONTRACT_PARENT_BLOCKS = ['appearance', 'appearance.primaryWeapon', 'appearance.secondaryWeapon'];
+
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function getPath(obj, path) {
+  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+
+/**
+ * 校验坦克配置里的**外部契约字段**（`availability` 与 `appearance.*` 武器锚点）。
+ * 不校验几何 / 数值等既有字段（那由 `scripts/test-tanks.js` 负责）。
+ *
+ * 规则：
+ * - `availability` 整块缺省合法（向后兼容）；一旦出现，必须是恰好含 `player` / `ally` / `enemy`
+ *   三个布尔的对象——缺键、多键（防拼错键名静默放行）、非布尔值一律拒绝。
+ * - `appearance.primaryWeapon.muzzleAnchor` / `appearance.secondaryWeapon.mount` / `.muzzleAnchor`
+ *   出现时必须是 `[x, y]` 两个有限数字；`appearance.secondaryWeapon.angle` 必须是有限数字。
+ * - `appearance` 下的其它子键（如既有 6 台的 `cupola` / `engineDeck`）不受影响。
+ *
+ * @param {object} spec `tanks/<id>.json` 解析后的对象
+ * @returns {{ok: boolean, errors: string[]}} `errors` 为空即通过
+ */
+function validateTank(spec) {
+  const errors = [];
+  if (!isPlainObject(spec)) return { ok: false, errors: ['spec 必须是对象'] };
+  const s = /** @type {any} */ (spec);   // JSDoc 标的是 object，直接点取属性过不了 tsc
+
+  if (s.availability !== undefined) {
+    const a = s.availability;
+    if (!isPlainObject(a)) {
+      errors.push('availability 必须是对象');
+    } else {
+      for (const k of AVAILABILITY_KEYS) {
+        if (!(k in a)) errors.push(`availability.${k} 缺键（出现 availability 时三个键必须齐全）`);
+        else if (typeof a[k] !== 'boolean') errors.push(`availability.${k} 必须是布尔（实际 ${typeof a[k]}）`);
+      }
+      for (const k of Object.keys(a)) {
+        if (!AVAILABILITY_KEYS.includes(k)) errors.push(`availability.${k} 是未知键（只允许 ${AVAILABILITY_KEYS.join(' / ')}）`);
+      }
+    }
+  }
+
+  for (const path of CONTRACT_PARENT_BLOCKS) {
+    const v = getPath(spec, path);
+    if (v !== undefined && !isPlainObject(v)) errors.push(`${path} 必须是对象`);
+  }
+
+  for (const f of CONTRACT_FIELDS) {
+    if (f.type === 'boolTriple') continue;   // 上面已单独校验
+    const v = getPath(spec, f.path);
+    if (v === undefined) continue;
+    if (f.type === 'point2') {
+      const good = Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Number.isFinite(n));
+      if (!good) errors.push(`${f.path} 必须是 [x, y] 两个有限数字`);
+    } else if (f.type === 'num') {
+      if (typeof v !== 'number' || !Number.isFinite(v)) errors.push(`${f.path} 必须是有限数字`);
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { MUZZLES, EVAC, TEXTURES, FIELD_ROWS };
+  module.exports = { MUZZLES, EVAC, TEXTURES, FIELD_ROWS, AVAILABILITY_KEYS, CONTRACT_FIELDS, validateTank };
 }
