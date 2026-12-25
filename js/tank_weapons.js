@@ -4,6 +4,16 @@
 // 提供主武器（Primary Weapon）与副武器/挂载（Secondary Weapon）的数据契约、
 // 属性计算与向后兼容适配。
 
+// 序 8 ④-1（2026-12-25 §4.227）：自动机枪塔 rws 的参数 = 现行 turret 逐项相同。
+//   旧键 turret 与新键 rws 各持一份独立拷贝——getWeaponDefaults 返回的是表内对象本身，
+//   下游若原地改写其中一份，不能连带改掉另一份。
+const RWS_STATS = { reloadMult: 1.6, damageMult: 0.6, penMult: 0.75, spreadMult: 1.3, range: 800,
+                    turretTurnRate: 2.5,
+                    damageFromBaseRatio: 0.5,   // 伤害 = t.base.damage × 0.5
+                    ignoreModifiers: true,      // 参数绑主炮基础，不受技能/卡牌影响
+                    idleWanderRate: 0.6,        // 待机摆动角速度（rad/s）
+                    idleWanderRange: 0.9 };     // 待机摆动幅度（±rad，约 ±51°）
+
 const WEAPON_DEFAULTS = {
   primary: {
     // 2026-09-15 W6 用户裁定：速射机炮重做——伤害=标准 1/5、穿深=标准 80%（弹种系数机制不变）；
@@ -85,12 +95,17 @@ const WEAPON_DEFAULTS = {
     //   数值与原字面量逐一对应（零行为变化）：
     //     mortar pen 60 / speed 350 · rocket pen 90 / speed 450 · missile pen 250 / speed 320
     //     missile_wire pen 260 / speed 340（原已收口，此处为完整性列出）
-    turret:      { reloadMult: 1.6, damageMult: 0.6, penMult: 0.75, spreadMult: 1.3, range: 800,
-                   turretTurnRate: 2.5,
-                   damageFromBaseRatio: 0.5,   // 伤害 = t.base.damage × 0.5
-                   ignoreModifiers: true,      // 参数绑主炮基础，不受技能/卡牌影响
-                   idleWanderRate: 0.6,        // 待机摆动角速度（rad/s）
-                   idleWanderRange: 0.9 },     // 待机摆动幅度（±rad，约 ±51°）
+    turret:      RWS_STATS,
+    // 序 8 ④-1：型别池 6 型里的三型自动塔（设计口径 specs/combat/weapon-binding.md「副武器型别池」）。
+    rws:         Object.assign({}, RWS_STATS),
+    //   agl = mortar 的轻量自动变体（曲射越掩体）：射程 / 爆炸半径 / 单发伤害都比手动迫击炮小一档，
+    //   靠更短的自动装填持续输出。数值 [PLACEHOLDER]（设计页未定，待标定）。
+    agl:         { range: 500, aoe: 65, reload: 5, damage: 40, pen: 45, speed: 350, isArc: true, accuracySpread: 0.08,
+                   turretTurnRate: 2.0, idleWanderRate: 0.6, idleWanderRange: 0.9 },
+    //   sam = missile 的自动化（锁定式）：自动塔自转索敌 → 锁定 lockSeconds → 制导弹追尾。
+    //   数值 [PLACEHOLDER]（设计页未定，待标定）。
+    sam:         { guided: true, mode: 'lock', reload: 14, damage: 110, range: 650, speed: 320, pen: 220,
+                   lockSeconds: 1.2, turretTurnRate: 1.8, idleWanderRate: 0.6, idleWanderRange: 0.9 },
     mortar:      { range: 450, aoe: 90, reload: 8, damage: 60, pen: 60, speed: 350, isArc: true, accuracySpread: 0.05 },
     missile:     { guided: true, mode: 'lock', reload: 12, damage: 140, range: 600, speed: 320, pen: 250, lockArcDeg: 30, lockSeconds: 1.0 },
     // #U39（2026-10-18）：补 speed（飞行速度，fireActiveSecondary 的 wire 分支消费；
@@ -117,6 +132,21 @@ function getWeaponDefaults(category, type) {
   const cat = WEAPON_DEFAULTS[category];
   if (!cat) return {};
   return cat[type] || cat[Object.keys(cat)[0]] || {};
+}
+
+// ================= 序 8 ④-1（2026-12-25 §4.227）：副武器型别池 6 型 =================
+// 池内 6 型（设计口径 specs/combat/weapon-binding.md「副武器型别池（7 → 6 型）」）：
+const SECONDARY_TYPE_POOL = ['rws', 'agl', 'sam', 'missile', 'missile_wire', 'rocket'];
+// 自动塔三型（享有攻/防模式）：rws 机枪塔 / agl 榴弹枪塔 / sam 导弹塔。
+const SECONDARY_AUTO_TYPES = ['rws', 'agl', 'sam'];
+// 池外旧键：机制代码保留、现有数据与卡牌照常工作，但不再进型别池（设计口径「不固化」）。
+//   turret = rws 的旧键别名（同参同分支）；mortar / mine_layer 无适配车型；smoke 改全车标配；
+//   howitzer 是主炮曲射模式的载体。
+const SECONDARY_LEGACY_TYPES = ['turret', 'mortar', 'mine_layer', 'smoke', 'howitzer'];
+
+/** 是否自动塔（含旧键 turret）：自动塔不响应手动击发、享有攻/防模式。 */
+function isSecondaryAutoType(type) {
+  return SECONDARY_AUTO_TYPES.indexOf(type) >= 0 || type === 'turret';
 }
 
 // 兼容旧坦克 JSON 转换为 weapons 结构
@@ -163,78 +193,133 @@ function _secAnchor(t, aimAngle) {
   return (g && typeof g.secondaryAnchorOrigin === 'function') ? g.secondaryAnchorOrigin(t, aimAngle) : null;
 }
 
+// ================= 自动塔（rws / agl / sam 与旧键 turret） =================
 // 阶段六 6.2：副炮塔（secondary turret）自主开火循环（机制验证，Boss 侧先行）。
 // 行为：自动索敌最近敌人（复用 nearestEnemyTo），独立炮塔角 secondaryTurretAngle 向目标转向，
 // 独立装填计时 secondaryReloadT，射速/穿深/伤害/散布全部读主炮对应值 × WEAPON_DEFAULTS 削弱系数。
 // 与主炮解耦：不占用 shooter.reloadT / turretAngle / ammoKey；弹体直接入 shells 管线（复用
 // stepShells/resolveHit 判定）。ctx 显式注入（shells/nearestEnemyTo/gunRoot/gunTip/gaussian/
 // spawnMuzzleFlash/playSound/debuffReloadRate/computeAmmoConfig），浏览器缺省回退全局。
-function updateSecondaryTurret(t, dt, ctx) {
-  const c = ctx || {};
-  const w = t && t.weapons && t.weapons.secondary;
-  if (!w || w.type !== 'turret') return false;
-  if (t.hp <= 0) return false;
-  const shells = c.shells || (typeof globalThis !== 'undefined' && globalThis.shells);
-  if (!shells) return false;
-  const nearestEnemyTo = c.nearestEnemyTo || (typeof globalThis !== 'undefined' && globalThis.nearestEnemyTo) || (function(){ return null; });
-  const debuffReload = c.debuffReloadRate || (typeof globalThis !== 'undefined' && globalThis.debuffReloadRate) || (function(){ return 1; });
-  const gaussian = c.gaussian || (typeof globalThis !== 'undefined' && globalThis.gaussian) || (function(){ return 0; });
-  const muzzle = c.spawnMuzzleFlash || (typeof globalThis !== 'undefined' && globalThis.spawnMuzzleFlash) || (function(){});
-  const play = c.playSound || (typeof globalThis !== 'undefined' && globalThis.playSound) || (function(){});
-  const computeAmmoConfig = c.computeAmmoConfig || (typeof globalThis !== 'undefined' && globalThis.computeAmmoConfig) || null;
-  const R = c.RULES || c.rules || (typeof globalThis !== 'undefined' && globalThis.RULES) || {};
-  const T = c.coverTiers || (typeof globalThis !== 'undefined' && globalThis.COVER_TIERS) || (R.coverTiers || {});
-  const find = c.findCoversOnPath || (typeof globalThis !== 'undefined' && globalThis.findCoversOnPath) || null;
-  const gunRoot = c.gunRoot || (typeof globalThis !== 'undefined' && globalThis.gunRoot) || null;
-  const gunTip = c.gunTip || (typeof globalThis !== 'undefined' && globalThis.gunTip) || null;
-  if (!nearestEnemyTo || !gunRoot || !gunTip || !find) return false;
+//
+// 序 8 ④-1（2026-12-25 §4.227）：型别池把自动塔扩成三型——rws（机枪塔，直射 AP）、agl（榴弹枪塔，
+// 曲射越掩体）、sam（导弹塔，锁定式）——共用同一套跟踪骨架（_autoTurretTrack），只在开火一步分叉；
+// 旧键 turret 与 rws 同参同分支。攻/防模式（扇区 + 射程两档）经 RULES.weapons.secondaryModes 开关。
 
+// 攻/防模式配置；缺省或 enabled !== true ⇒ null（零回归：全向索敌、射程 = cfg.range）。
+function _secondaryModes(R) {
+  const m = R && R.weapons && R.weapons.secondaryModes;
+  return (m && m.enabled === true) ? m : null;
+}
+
+/** 当前攻/防模式：只有显式 'defense' 才算防御，其余（含 undefined）算攻击。 */
+function secondaryModeOf(t) {
+  return (t && t.secondaryMode === 'defense') ? 'defense' : 'attack';
+}
+
+/**
+ * 切换自动塔攻/防模式（唯一入口 = F / 右键的原生 keydown 边沿；页面层不得逐帧轮询）。
+ * @param {any} t 实体
+ * @returns {string|null} 切换后的模式（'attack' / 'defense'）；非自动塔或开关关闭 ⇒ null（不写状态）
+ */
+function toggleSecondaryMode(t) {
+  const w = t && t.weapons && t.weapons.secondary;
+  if (!w || !isSecondaryAutoType(w.type)) return null;
+  if (!_secondaryModes((typeof globalThis !== 'undefined' && globalThis.RULES) || {})) return null;
+  t.secondaryMode = (secondaryModeOf(t) === 'attack') ? 'defense' : 'attack';
+  delete t._secondaryIdleBase;   // 待机基准角按新模式的扇区中心重取
+  return t.secondaryMode;
+}
+
+// 交战参数：射程 = cfg.range × rangeMult；扇区以车体朝向为中心（防御模式取车尾），半角 = sectorDeg / 2。
+//   limited=false（开关关闭）⇒ 全向、射程 = cfg.range，与改动前一致。
+function _autoEngage(t, cfg, R) {
+  const baseRange = (typeof cfg.range === 'number') ? cfg.range : 400;
+  const modes = _secondaryModes(R);
+  if (!modes) return { range: baseRange, center: 0, half: Math.PI, limited: false };
+  const mc = modes[secondaryModeOf(t)] || {};
+  const sectorDeg = (typeof mc.sectorDeg === 'number') ? mc.sectorDeg : 360;
+  return {
+    range: baseRange * ((typeof mc.rangeMult === 'number') ? mc.rangeMult : 1),
+    center: (t.hullAngle || 0) + (mc.rear === true ? Math.PI : 0),
+    half: Math.min(Math.PI, Math.max(0, sectorDeg) * Math.PI / 360),
+    limited: true
+  };
+}
+
+function _inAutoSector(t, e, engage) {
+  if (!engage.limited || engage.half >= Math.PI) return true;
+  if (!e) return false;
+  let d = Math.atan2(e.y - t.y, e.x - t.x) - engage.center;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return Math.abs(d) <= engage.half;
+}
+
+// 射程内（开关开启时还要在扇区内）最近的敌对目标。
+//   开关关闭 ⇒ 只取 nearestEnemyTo + 射程判断（与改动前逐位一致）；
+//   开关开启 ⇒ 扫 entities 取扇区内最近者（entities / isHostile 不可用时退回 nearestEnemyTo + 扇区判断）。
+function _autoNearest(t, c, engage) {
+  const nearestEnemyTo = c.nearestEnemyTo || (typeof globalThis !== 'undefined' && globalThis.nearestEnemyTo) || (function(){ return null; });
+  if (!engage.limited) {
+    const n = nearestEnemyTo(t);
+    if (!n || n.hp <= 0) return null;
+    const dx = n.x - t.x, dy = n.y - t.y;
+    return (dx * dx + dy * dy <= engage.range * engage.range) ? n : null;
+  }
+  const ents = c.entities || (typeof globalThis !== 'undefined' && globalThis.entities) || null;
+  const isHostile = c.isHostile || (typeof globalThis !== 'undefined' && globalThis.isHostile) || null;
+  if (!ents || !isHostile) {
+    const n = nearestEnemyTo(t);
+    return (n && n.hp > 0 && _inAutoSector(t, n, engage)) ? n : null;
+  }
+  const r2 = engage.range * engage.range;
+  let best = null, bestD2 = Infinity;
+  for (const e of ents) {
+    if (!e || e.hp <= 0 || e.isDrone || !isHostile(t.team, e.team)) continue;
+    const dx = e.x - t.x, dy = e.y - t.y, d2 = dx * dx + dy * dy;
+    if (d2 > r2 || d2 >= bestD2 || !_inAutoSector(t, e, engage)) continue;
+    best = e; bestD2 = d2;
+  }
+  return best;
+}
+
+/**
+ * 自动塔跟踪骨架：独立装填计时 → 待机摆动 / 索敌 → 转向 → 瞄角闸。
+ * @param {any} t 实体
+ * @param {number} dt 帧时长（秒）
+ * @param {any} c ctx
+ * @param {any} cfg 副武器参数（缺省表 + stats 覆盖）
+ * @param {any} R RULES
+ * @returns {{target:any, engage:any}|null} 本帧可开火的目标与交战参数；null = 本帧不开火（待机 / 装填 / 未对准）
+ */
+function _autoTurretTrack(t, dt, c, cfg, R) {
   // 独立装填计时（秒级递减；与主炮 reloadT 互不干扰）
   if (!(t.secondaryReloadT > 0)) t.secondaryReloadT = 0;
   if (t.secondaryReloadT > 0) t.secondaryReloadT -= dt;
 
-  const cfg = w.stats || {};
-  const maxRange = (typeof cfg.range === 'number') ? cfg.range : 400;
+  const engage = _autoEngage(t, cfg, R);
   const turnRate = (typeof cfg.turretTurnRate === 'number') ? cfg.turretTurnRate : 2.5;
   if (typeof t.secondaryTurretAngle !== 'number') t.secondaryTurretAngle = t.turretAngle || 0;
 
   // #4（2026-10-19 用户裁定）：「**待机时随机方向摆动**，进入交战范围后立即转动攻击
   //   距离最近的敌人」。⇒ 待机摆动必须在**索敌之前**、且**不受装填门控**（装填中也要摆）。
-  //   摆动实现：以 `_secondaryIdleBase`（首次进入待机时的角度）为中心做正弦游走，
-  //   而非纯随机 —— 正弦保证「缓慢连续」，随机会导致抖动。
-  const target0 = t;   // 占位，真正索敌在下方
-  {
-    // 先算「最近敌人是否在射程内」以决定是否待机
-    let inRange = false;
-    if (nearestEnemyTo) {
-      const near = nearestEnemyTo(t);
-      if (near && near.hp > 0) {
-        const dx0 = near.x - t.x, dy0 = near.y - t.y;
-        if (dx0 * dx0 + dy0 * dy0 <= maxRange * maxRange) inRange = true;
-      }
-    }
-    if (!inRange) {
-      // 待机：缓慢摆动。基准角度取「首次待机角度」，保证来回摆而不是单向漂。
-      if (typeof t._secondaryIdleBase !== 'number') t._secondaryIdleBase = t.secondaryTurretAngle;
-      if (typeof t._secondaryIdlePhase !== 'number') t._secondaryIdlePhase = Math.random() * Math.PI * 2;
-      const rate = (typeof cfg.idleWanderRate === 'number') ? cfg.idleWanderRate : 0.6;
-      const range = (typeof cfg.idleWanderRange === 'number') ? cfg.idleWanderRange : 0.9;
-      t._secondaryIdlePhase += rate * dt;
-      t.secondaryTurretAngle = t._secondaryIdleBase + Math.sin(t._secondaryIdlePhase) * range;
-      return false;   // 待机不索敌、不开火
-    }
-    // 进入交战范围 ⇒ 清除待机状态，立刻转向最近敌人（下方逻辑）
-    delete t._secondaryIdleBase;
-    delete t._secondaryIdlePhase;
+  //   摆动实现：以 `_secondaryIdleBase`（首次进入待机时的角度；攻/防模式开启时取扇区中心）
+  //   为中心做正弦游走，而非纯随机 —— 正弦保证「缓慢连续」，随机会导致抖动。
+  const target = _autoNearest(t, c, engage);
+  if (!target) {
+    if (typeof t._secondaryIdleBase !== 'number') t._secondaryIdleBase = engage.limited ? engage.center : t.secondaryTurretAngle;
+    if (typeof t._secondaryIdlePhase !== 'number') t._secondaryIdlePhase = Math.random() * Math.PI * 2;
+    const rate = (typeof cfg.idleWanderRate === 'number') ? cfg.idleWanderRate : 0.6;
+    const range = (typeof cfg.idleWanderRange === 'number') ? cfg.idleWanderRange : 0.9;
+    t._secondaryIdlePhase += rate * dt;
+    t.secondaryTurretAngle = t._secondaryIdleBase + Math.sin(t._secondaryIdlePhase) * range;
+    return null;   // 待机不索敌、不开火
   }
+  // 进入交战范围 ⇒ 清除待机状态，立刻转向最近敌人（下方逻辑）
+  delete t._secondaryIdleBase;
+  delete t._secondaryIdlePhase;
 
-  if (t.secondaryReloadT > 0) return false;
-
-  const target = nearestEnemyTo(t);
-  if (!target || target.hp <= 0) return false;
-
-  const d2 = (target.x - t.x) * (target.x - t.x) + (target.y - t.y) * (target.y - t.y);
-  if (d2 > maxRange * maxRange) return false;
+  if (t.secondaryReloadT > 0) return null;
 
   // 炮塔向目标转向（独立副塔角；转速来自削弱系数 turretTurnRate）
   const desired = Math.atan2(target.y - t.y, target.x - t.x);
@@ -251,30 +336,23 @@ function updateSecondaryTurret(t, dt, ctx) {
   //   小容差（0.05 rad ≈ 2.9°，吸收散布前的硬性对准要求）才允许开火；
   //   否则本帧只转向不射击（下一帧继续追）。目标切换时天然经过此闸，弹道不再漂移。
   const aimTol = Math.max(maxStep, 0.05);
-  if (Math.abs(diff) > aimTol) return false;   // 尚未对准：只转不打
+  if (Math.abs(diff) > aimTol) return null;   // 尚未对准：只转不打
+  return { target: target, engage: engage };
+}
 
-  // 炮管掩体贯穿判定（复用主炮同款：barrelCovers solid → 截停计装填）
-  // §4.226：无副炮塔位姿时回退的「主炮口」也走炮口锚点（无锚点时 muzzlePoint 原样返回 gunTip）。
-  const rootP = gunRoot(t);
-  const muzzlePoint = c.muzzlePoint || (c.gunTip ? null : ((typeof globalThis !== 'undefined' && globalThis.muzzlePoint) || null));
-  const tipP = muzzlePoint ? muzzlePoint(t) : gunTip(t);
-  // #U42（2026-10-19 用户反馈「副炮塔似乎没有效果」）：**弹道起点必须来自副炮塔本身**。
-  //   旧实现直接复用主炮的 gunRoot/gunTip ⇒ 子弹与炮口特效都从**主炮口**飞出，与主炮
-  //   完全无法区分（实测 tip 与主炮 gunTip 逐位相同），玩家看到的就是「多了个装饰、没多一门炮」。
-  //   现行：起点取副炮塔位姿（与绘制层 tank_battledraw.secondaryTurretPose 严格同源），
-  //   副炮塔未就绪（老数据/无位姿）时回退主炮口，不抛错。
-  //   注意加载顺序：tank_battledraw.js 在本模块**之后**加载（浏览器），故惰性取值 + require 兜底。
-  // #4c（2026-10-19）：`secondaryTurretPose` 现返回**车体局部坐标**（相对车体中心、未含
-  //   hullAngle——与绘制层 `translate(t.x,t.y)+rotate(hullAngle)` 的变换口径一致）。
-  //   炮弹要用**世界坐标**，故在此把 pose（及沿角度伸出的炮口）经 hullAngle 旋转 + 车体平移
-  //   换算到世界；pose 缺失时回退主炮口（gunTip，本就是世界系）。
+// 副炮塔炮口世界坐标：绘制层位姿（与 tank_battledraw.secondaryTurretPose 严格同源）→ 副武器锚点
+//   （§4.226）→ 回退主炮口。fromSecondary 标记弹道是否真的出自副炮塔（绘制层据此把弹画细一档）。
+// #U42（2026-10-19 用户反馈「副炮塔似乎没有效果」）：**弹道起点必须来自副炮塔本身**。
+//   旧实现直接复用主炮的 gunRoot/gunTip ⇒ 子弹与炮口特效都从**主炮口**飞出，与主炮
+//   完全无法区分（实测 tip 与主炮 gunTip 逐位相同），玩家看到的就是「多了个装饰、没多一门炮」。
+//   副炮塔未就绪（老数据/无位姿）时回退主炮口，不抛错。
+//   注意加载顺序：tank_battledraw.js 在本模块**之后**加载（浏览器），故惰性取值 + require 兜底。
+// #4c（2026-10-19）：`secondaryTurretPose` 返回**世界坐标**（pose.x/y 已含 t.x/t.y 与炮塔角旋转），
+//   直接当世界系用，与绘制层严格同源（2026-10-23 修复：此前多变换一次，炮弹从错误位置发射）。
+function _autoMuzzle(t, c, tipP, rootP) {
   const secPoseRaw = _secondaryTurretPoseFn()(t);
   let secMuzzle = null;
   if (secPoseRaw) {
-    // 2026-10-23 修复：`secondaryTurretPose` 返回的是**世界坐标**（pose.x/y 已含
-    //   t.x/t.y 与炮塔角旋转），此前按「车体局部坐标」再做 hullAngle 旋转 + 车体平移，
-    //   把坐标多变换一次 ⇒ 炮弹从错误位置发射（观感「副炮塔没效果」）。
-    //   现行直接把 pose 当世界系用，与绘制层严格同源。
     const wx = secPoseRaw.x;
     const wy = secPoseRaw.y;
     const mx = wx + Math.cos(secPoseRaw.angle) * (secPoseRaw.barrelLen + secPoseRaw.radius * 0.6);
@@ -285,16 +363,60 @@ function updateSecondaryTurret(t, dt, ctx) {
   //   发射点按当前副塔角旋转）；未配置 ⇒ 现行位姿 / 主炮口回退一字不变。
   const secAnchor = _secAnchor(t, t.secondaryTurretAngle);
   if (secAnchor) secMuzzle = { x: secAnchor.x, y: secAnchor.y, rootX: secAnchor.rootX, rootY: secAnchor.rootY };
-  const muzzleX = secMuzzle ? secMuzzle.x : tipP.x;
-  const muzzleY = secMuzzle ? secMuzzle.y : tipP.y;
+  return {
+    x: secMuzzle ? secMuzzle.x : tipP.x,
+    y: secMuzzle ? secMuzzle.y : tipP.y,
+    rootX: secMuzzle ? secMuzzle.rootX : rootP.x,
+    rootY: secMuzzle ? secMuzzle.rootY : rootP.y,
+    fromSecondary: !!secMuzzle
+  };
+}
+
+// 主炮口（自动塔无位姿时的回退起点）：§4.226 起走炮口锚点（无锚点时 muzzlePoint 原样返回 gunTip）。
+function _autoFallbackTip(t, c, gunTip) {
+  const muzzlePoint = c.muzzlePoint || (c.gunTip ? null : ((typeof globalThis !== 'undefined' && globalThis.muzzlePoint) || null));
+  return muzzlePoint ? muzzlePoint(t) : gunTip(t);
+}
+
+/**
+ * 自动机枪塔 rws（= 旧键 turret）：直射 AP，伤害 = 主炮 base × damageFromBaseRatio。
+ * 跟踪骨架 `_autoTurretTrack` 对准目标后，先做炮管掩体贯穿判定（solid 掩体 ⇒ 截停并计装填），
+ * 再按主炮基础值 × 削弱系数推一发 AP 弹入 shells。
+ * @param {any} t 实体（`weapons.secondary.type` 为 `'rws'` 或 `'turret'`）
+ * @param {number} dt 帧时长（秒）
+ * @param {any} ctx 显式注入（shells / gunRoot / gunTip / findCoversOnPath / gaussian / RULES 等），缺省回退全局
+ * @returns {boolean} 本帧是否开火
+ */
+function updateSecondaryTurret(t, dt, ctx) {
+  const c = ctx || {};
+  const w = t && t.weapons && t.weapons.secondary;
+  if (!w || (w.type !== 'turret' && w.type !== 'rws')) return false;
+  if (t.hp <= 0) return false;
+  const shells = c.shells || (typeof globalThis !== 'undefined' && globalThis.shells);
+  if (!shells) return false;
+  const debuffReload = c.debuffReloadRate || (typeof globalThis !== 'undefined' && globalThis.debuffReloadRate) || (function(){ return 1; });
+  const gaussian = c.gaussian || (typeof globalThis !== 'undefined' && globalThis.gaussian) || (function(){ return 0; });
+  const muzzle = c.spawnMuzzleFlash || (typeof globalThis !== 'undefined' && globalThis.spawnMuzzleFlash) || (function(){});
+  const play = c.playSound || (typeof globalThis !== 'undefined' && globalThis.playSound) || (function(){});
+  const R = c.RULES || c.rules || (typeof globalThis !== 'undefined' && globalThis.RULES) || {};
+  const T = c.coverTiers || (typeof globalThis !== 'undefined' && globalThis.COVER_TIERS) || (R.coverTiers || {});
+  const find = c.findCoversOnPath || (typeof globalThis !== 'undefined' && globalThis.findCoversOnPath) || null;
+  const gunRoot = c.gunRoot || (typeof globalThis !== 'undefined' && globalThis.gunRoot) || null;
+  const gunTip = c.gunTip || (typeof globalThis !== 'undefined' && globalThis.gunTip) || null;
+  if (!gunRoot || !gunTip || !find) return false;
+
+  const cfg = w.stats || {};
+  const trk = _autoTurretTrack(t, dt, c, cfg, R);
+  if (!trk) return false;
+
+  // 炮管掩体贯穿判定（复用主炮同款：barrelCovers solid → 截停计装填）
+  const rootP = gunRoot(t);
+  const tipP = _autoFallbackTip(t, c, gunTip);
+  const mz = _autoMuzzle(t, c, tipP, rootP);
   let solid = null;
-  if (find && rootP && tipP) {
-    const bRootX = secMuzzle ? secMuzzle.rootX : rootP.x;
-    const bRootY = secMuzzle ? secMuzzle.rootY : rootP.y;
-    const barrelCovers = find(bRootX, bRootY, muzzleX, muzzleY);
-    if (barrelCovers && barrelCovers.length) {
-      solid = barrelCovers.find(function(v){ const m = T[v.cover.tier] && T[v.cover.tier].mode; return m === 'solid' || m === 'single'; }) || null;
-    }
+  const barrelCovers = find(mz.rootX, mz.rootY, mz.x, mz.y);
+  if (barrelCovers && barrelCovers.length) {
+    solid = barrelCovers.find(function(v){ const m = T[v.cover.tier] && T[v.cover.tier].mode; return m === 'solid' || m === 'single'; }) || null;
   }
   if (solid) {
     t.secondaryReloadT = ((t.stats ? t.stats.reload : 1) * (cfg.reloadMult != null ? cfg.reloadMult : 1.6)) / debuffReload(t);
@@ -303,7 +425,6 @@ function updateSecondaryTurret(t, dt, ctx) {
 
   // 开火：主炮数值 × 削弱系数（reload ×1.6 / dmg ×0.6 / pen ×0.75 / spread ×1.3）
   const reloadMult = (typeof cfg.reloadMult === 'number') ? cfg.reloadMult : 1.6;
-  const dmgMult = (typeof cfg.damageMult === 'number') ? cfg.damageMult : 0.6;
   const penMult = (typeof cfg.penMult === 'number') ? cfg.penMult : 0.75;
   const spreadMult = (typeof cfg.spreadMult === 'number') ? cfg.spreadMult : 1.3;
   // #4（2026-10-19 用户裁定）：「固定使用 ap 弹、伤害为基础参数的 1/2、其他参数与主炮基础
@@ -314,7 +435,7 @@ function updateSecondaryTurret(t, dt, ctx) {
     : (t.stats || { reload: 1, damage: 1, penetration: 1, shellSpeed: 1, spread: 1 });
   // #4：固定 AP——不读 `t.ammoKey`、不走 `computeAmmoConfig`（后者会叠加玩家的弹种改造卡）
   const ammo = (R.ammoTypes && R.ammoTypes.ap) || {};
-  const ox = muzzleX, oy = muzzleY;
+  const ox = mz.x, oy = mz.y;
   // #W3（2026-10-19）：散布此前读 `baseStats.sigma`，但 **tank.stats 没有 sigma 字段**
   //   （sigma 是实体运行时字段、由 updateSigma 维护，主炮 tank_fire.js 读的是 shooter.sigma）
   //   ⇒ 副炮塔散布恒为 gaussian(0)，比主炮还准。改读实体上的 sigma。
@@ -332,7 +453,7 @@ function updateSecondaryTurret(t, dt, ctx) {
     fx: ox, fy: oy,
     dx: dx, dy: dy,
     // #U42：标记来源，绘制层可据此把副炮塔弹画细一档（不与主炮弹混淆）
-    fromSecondaryTurret: !!secMuzzle,
+    fromSecondaryTurret: mz.fromSecondary,
     speed: Math.max(200, (baseStats.shellSpeed || 1) * (ammo.speed || 1)),
     pen: (baseStats.penetration || 1) * (ammo.pen || 1) * penMult + (ammo.penAdd || 0),
     dmg: Math.max(0, (baseStats.damage || 1) * dmgRatio),
@@ -343,9 +464,141 @@ function updateSecondaryTurret(t, dt, ctx) {
   return true;
 }
 
+/**
+ * 自动榴弹枪塔 agl —— mortar 的轻量自动变体（曲射越掩体）。
+ * 跟踪骨架对准目标后朝目标抛一发曲射榴弹（HESH 机制、ignoreCover），不做炮管贯穿掩体判定
+ * （曲射越障是这一型的卖点）。参数缺省表 `WEAPON_DEFAULTS.secondary.agl` + stats 覆盖。
+ * @param {any} t 实体（`weapons.secondary.type === 'agl'`）
+ * @param {number} dt 帧时长（秒）
+ * @param {any} ctx 显式注入，缺省回退全局
+ * @returns {boolean} 本帧是否开火
+ */
+function updateSecondaryAgl(t, dt, ctx) {
+  const c = ctx || {};
+  const w = t && t.weapons && t.weapons.secondary;
+  if (!w || w.type !== 'agl') return false;
+  if (t.hp <= 0) return false;
+  const shells = c.shells || (typeof globalThis !== 'undefined' && globalThis.shells);
+  if (!shells) return false;
+  const gunRoot = c.gunRoot || (typeof globalThis !== 'undefined' && globalThis.gunRoot) || null;
+  const gunTip = c.gunTip || (typeof globalThis !== 'undefined' && globalThis.gunTip) || null;
+  if (!gunRoot || !gunTip) return false;
+  const R = c.RULES || c.rules || (typeof globalThis !== 'undefined' && globalThis.RULES) || {};
+  const debuffReload = c.debuffReloadRate || (typeof globalThis !== 'undefined' && globalThis.debuffReloadRate) || (function(){ return 1; });
+  const gaussian = c.gaussian || (typeof globalThis !== 'undefined' && globalThis.gaussian) || (function(){ return 0; });
+  const muzzle = c.spawnMuzzleFlash || (typeof globalThis !== 'undefined' && globalThis.spawnMuzzleFlash) || (function(){});
+  const play = c.playSound || (typeof globalThis !== 'undefined' && globalThis.playSound) || (function(){});
+  const computeAmmoConfig = c.computeAmmoConfig || (typeof globalThis !== 'undefined' && globalThis.computeAmmoConfig) || null;
+
+  const cfg = Object.assign({}, getWeaponDefaults('secondary', 'agl'), w.stats || {});
+  const trk = _autoTurretTrack(t, dt, c, cfg, R);
+  if (!trk) return false;
+  const target = trk.target;
+
+  const mz = _autoMuzzle(t, c, _autoFallbackTip(t, c, gunTip), gunRoot(t));
+  const maxRange = (typeof cfg.range === 'number') ? cfg.range : 500;
+  const tDist = Math.hypot(target.x - mz.x, target.y - mz.y);
+  const useDist = Math.min(tDist, maxRange);
+  const angle = Math.atan2(target.y - mz.y, target.x - mz.x);
+  const spreadAngle = angle + gaussian((typeof cfg.accuracySpread === 'number') ? cfg.accuracySpread : 0.08);
+  const dx = Math.cos(spreadAngle), dy = Math.sin(spreadAngle);
+  muzzle(mz.x, mz.y, spreadAngle, 0.55, 'he');
+  play('fire');
+  const aoe = (typeof cfg.aoe === 'number') ? cfg.aoe : 65;
+  // 榴弹弹种固定为 HESH 计算机制（碎甲/内部爆轰/大溅射），与手动迫击炮同口径
+  const heshCfg = computeAmmoConfig ? computeAmmoConfig(t, 'hesh') : ((R.ammoTypes && R.ammoTypes.hesh) || { dmg: 1.5, pen: 0.7, nonPenRatio: 0.8 });
+  const baseDmg = (typeof cfg.damage === 'number') ? cfg.damage : 40;
+  const basePen = (typeof cfg.pen === 'number') ? cfg.pen : 45;
+  const dmg = Math.round(baseDmg * (heshCfg.dmg || 1) + (heshCfg.dmgAdd || 0));
+  const pen = Math.round(basePen * (heshCfg.pen || 1) + (heshCfg.penAdd || 0));
+  const aglAmmo = Object.assign({}, heshCfg, {
+    color: '#ffb454',
+    tail: 'rgba(255,180,84,0.7)',
+    splashRadius: aoe,
+    ignoreCover: true
+  });
+  shells.push({
+    x: mz.x, y: mz.y, fx: mz.x, fy: mz.y, dx: dx, dy: dy,
+    targetX: mz.x + dx * useDist, targetY: mz.y + dy * useDist, totalDist: useDist,
+    speed: (typeof cfg.speed === 'number') ? cfg.speed : 350, pen: pen, dmg: dmg,
+    isArc: true, ignoreCover: true, splashRadius: aoe,
+    ammo: aglAmmo, ammoKey: 'hesh', shooter: t, hitPref: 'auto',
+    canBounce: false, bounced: false, dist: 0, dead: false,
+    fromSecondaryTurret: mz.fromSecondary
+  });
+  t.secondaryReloadT = ((typeof cfg.reload === 'number') ? cfg.reload : 5) / debuffReload(t);
+  return true;
+}
+
+/**
+ * 自动导弹塔 sam —— missile 的自动化（锁定式）。
+ * 跟踪骨架对准目标后还要连续锁定 `lockSeconds` 才发射制导弹（目标切换 / 丢失 ⇒ 重新锁定）；
+ * 装填从发射起算（不依赖页面层的「导弹弹体死亡」清理段）。
+ * @param {any} t 实体（`weapons.secondary.type === 'sam'`）
+ * @param {number} dt 帧时长（秒）
+ * @param {any} ctx 显式注入，缺省回退全局
+ * @returns {boolean} 本帧是否开火
+ */
+function updateSecondarySam(t, dt, ctx) {
+  const c = ctx || {};
+  const w = t && t.weapons && t.weapons.secondary;
+  if (!w || w.type !== 'sam') return false;
+  if (t.hp <= 0) return false;
+  const shells = c.shells || (typeof globalThis !== 'undefined' && globalThis.shells);
+  if (!shells) return false;
+  const gunRoot = c.gunRoot || (typeof globalThis !== 'undefined' && globalThis.gunRoot) || null;
+  const gunTip = c.gunTip || (typeof globalThis !== 'undefined' && globalThis.gunTip) || null;
+  if (!gunRoot || !gunTip) return false;
+  const R = c.RULES || c.rules || (typeof globalThis !== 'undefined' && globalThis.RULES) || {};
+  const debuffReload = c.debuffReloadRate || (typeof globalThis !== 'undefined' && globalThis.debuffReloadRate) || (function(){ return 1; });
+  const muzzle = c.spawnMuzzleFlash || (typeof globalThis !== 'undefined' && globalThis.spawnMuzzleFlash) || (function(){});
+  const play = c.playSound || (typeof globalThis !== 'undefined' && globalThis.playSound) || (function(){});
+  const computeAmmoConfig = c.computeAmmoConfig || (typeof globalThis !== 'undefined' && globalThis.computeAmmoConfig) || null;
+
+  const cfg = Object.assign({}, getWeaponDefaults('secondary', 'sam'), w.stats || {});
+  const trk = _autoTurretTrack(t, dt, c, cfg, R);
+  if (!trk) { t._samLock = null; return false; }
+  const target = trk.target;
+  if (!t._samLock || t._samLock.target !== target) t._samLock = { target: target, t: 0 };
+  t._samLock.t += dt;
+  if (t._samLock.t < ((typeof cfg.lockSeconds === 'number') ? cfg.lockSeconds : 1.2)) return false;
+  t._samLock = null;
+
+  const mz = _autoMuzzle(t, c, _autoFallbackTip(t, c, gunTip), gunRoot(t));
+  const angle = Math.atan2(target.y - mz.y, target.x - mz.x);
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  muzzle(mz.x, mz.y, angle, 0.55, 'none');
+  play('fire');
+  // 伤害机制跟随 HEAT 弹种升级状态（与手动导弹同口径）
+  const heatKey = getEffectiveHeatAmmoKey(t);
+  const heatAmmoCfg = computeAmmoConfig ? computeAmmoConfig(t, heatKey) : ((R.ammoTypes && R.ammoTypes[heatKey]) || (R.ammoTypes && R.ammoTypes.he) || { dmg: 1, pen: 1 });
+  const baseDmg = (typeof cfg.damage === 'number') ? cfg.damage : 110;
+  const basePen = (typeof cfg.pen === 'number') ? cfg.pen : 220;
+  const dmg = Math.round(baseDmg * (heatAmmoCfg.dmg || 1) + (heatAmmoCfg.dmgAdd || 0));
+  const pen = Math.round(basePen * (heatAmmoCfg.pen || 1) + (heatAmmoCfg.penAdd || 0));
+  const samAmmo = Object.assign({}, heatAmmoCfg, {
+    color: '#ff3311',
+    tail: 'rgba(255,100,0,0.8)'
+  });
+  shells.push({
+    x: mz.x, y: mz.y, fx: mz.x, fy: mz.y, dx: dx, dy: dy,
+    speed: (typeof cfg.speed === 'number') ? cfg.speed : 320, pen: pen, dmg: dmg,
+    guided: true, mode: 'lock', target: target,
+    ammo: samAmmo,
+    ammoKey: heatKey, shooter: t, hitPref: 'auto',
+    canBounce: false, bounced: false, dist: 0, dead: false,
+    // 越障与攻顶标记与手动锁定导弹同口径（RULES.missiles.lock.overflyChance / 卡牌 topAttack）
+    overflyLow: (Math.random() < ((R.missiles && R.missiles.lock && typeof R.missiles.lock.overflyChance === 'number') ? R.missiles.lock.overflyChance : 0.5)) || !!cfg.topAttack,
+    topAttack: !!cfg.topAttack,
+    fromSecondaryTurret: mz.fromSecondary
+  });
+  t.secondaryReloadT = ((typeof cfg.reload === 'number') ? cfg.reload : 14) / debuffReload(t);
+  return true;
+}
+
 function updateSecondaryMount(t, dt, ctx) {
   const w = t && t.weapons && t.weapons.secondary;
-  if (!w || !w.type || w.type === 'none' || w.type === 'turret') return false;
+  if (!w || !w.type || w.type === 'none' || isSecondaryAutoType(w.type)) return false;
   if (t.hp <= 0) return false;
   // #D4：火箭巢逐发队列优先驱动（burst 进行中接管 secondaryReloadT 计时）
   if (w.type === 'rocket' && t._rocketBurst) updateRocketBurst(t, dt, ctx);
@@ -773,35 +1026,84 @@ function fireActiveSecondary(t, ctx, targetPos) {
       }
       if (!spawnCloudFn) return false;
 
-      // 单团半径/存续的唯一口径是 RULES.smoke（本表只管发射几何）。
-      const smokeCfg = (c.RULES || (typeof globalThis !== 'undefined' && globalThis.RULES) || {}).smoke || {};
-      const cloudRadius = (typeof smokeCfg.radius === 'number') ? smokeCfg.radius : 120;
-      const cloudDuration = (typeof cfg.duration === 'number') ? cfg.duration
-        : ((typeof smokeCfg.duration === 'number') ? smokeCfg.duration : 5);
-
-      const aim = (typeof t.turretAngle === 'number') ? t.turretAngle : (t.hullAngle || 0);
-      const dist = (typeof cfg.range === 'number') ? cfg.range : 260;
-      const count = Math.max(1, (typeof cfg.cloudCount === 'number') ? Math.floor(cfg.cloudCount) : 3);
-      const spread = (typeof cfg.spreadPx === 'number') ? cfg.spreadPx : 70;
-      // 垂直方向展开（沿烟墙方向），首团居中，其余左右均分。
-      const nx = -Math.sin(aim), ny = Math.cos(aim);
-      const cx = t.x + Math.cos(aim) * dist;
-      const cy = t.y + Math.sin(aim) * dist;
-      for (let i = 0; i < count; i++) {
-        // 均分展开：count=3 → off ∈ {-spread/2, 0, +spread/2}；count=1 → 0。
-        const off = (count === 1) ? 0 : ((i / (count - 1)) - 0.5) * spread;
-        spawnCloudFn(cx + nx * off, cy + ny * off, cloudRadius, cloudDuration);
-      }
+      _launchSmokeWall(t, cfg, R, spawnCloudFn);
       play('ui');
       const reload = (typeof cfg.reload === 'number') ? cfg.reload : 14;
       t.secondaryReloadT = reload / debuffReload(t);
       return true;
     }
-    case 'turret': {
+    case 'turret':
+    case 'rws': {
       return updateSecondaryTurret(t, 0.016, ctx);
     }
+    // 序 8 ④-1：agl / sam 是自动塔——只在 updateSecondaryWeapon 的逐帧循环里开火，手动击发入口不响应。
+    case 'agl':
+    case 'sam':
+      return false;
   }
   return false;
+}
+
+/**
+ * 烟墙抛射几何（副武器槽 `smoke` 与全车标配烟幕共用）：朝炮塔朝向 dist 处横向展开 count 团。
+ * 单团半径 / 存续的唯一口径是 `RULES.smoke`（发射几何来自 cfg）。
+ * @param {any} t 实体
+ * @param {any} cfg 发射参数（range / cloudCount / spreadPx / duration）
+ * @param {any} R RULES
+ * @param {Function} spawnCloudFn (x, y, radius, duration) => void
+ * @returns {number} 实际抛射的团数
+ */
+function _launchSmokeWall(t, cfg, R, spawnCloudFn) {
+  const smokeCfg = (R && R.smoke) || {};
+  const cloudRadius = (typeof smokeCfg.radius === 'number') ? smokeCfg.radius : 120;
+  const cloudDuration = (typeof cfg.duration === 'number') ? cfg.duration
+    : ((typeof smokeCfg.duration === 'number') ? smokeCfg.duration : 5);
+  const aim = (typeof t.turretAngle === 'number') ? t.turretAngle : (t.hullAngle || 0);
+  const dist = (typeof cfg.range === 'number') ? cfg.range : 260;
+  const count = Math.max(1, (typeof cfg.cloudCount === 'number') ? Math.floor(cfg.cloudCount) : 3);
+  const spread = (typeof cfg.spreadPx === 'number') ? cfg.spreadPx : 70;
+  // 垂直方向展开（沿烟墙方向），首团居中，其余左右均分。
+  const nx = -Math.sin(aim), ny = Math.cos(aim);
+  const cx = t.x + Math.cos(aim) * dist;
+  const cy = t.y + Math.sin(aim) * dist;
+  for (let i = 0; i < count; i++) {
+    // 均分展开：count=3 → off ∈ {-spread/2, 0, +spread/2}；count=1 → 0。
+    const off = (count === 1) ? 0 : ((i / (count - 1)) - 0.5) * spread;
+    spawnCloudFn(cx + nx * off, cy + ny * off, cloudRadius, cloudDuration);
+  }
+  return count;
+}
+
+/**
+ * 全车标配烟幕（序 8 ④-3，G 键）：朝炮塔前方抛射一道烟墙，**不占副武器槽**，独立装填计时 `smokeReloadT`。
+ * 发射几何沿用 `WEAPON_DEFAULTS.secondary.smoke`（唯一口径），单团半径 / 存续读 `RULES.smoke`；
+ * 关停开关 `RULES.smokeStandard.enabled`（关闭 ⇒ 'off'，与改动前一致）。
+ * @param {any} t 实体
+ * @param {any} ctx 显式注入（spawnSmokeCloud / RULES 等），缺省回退全局
+ * @returns {'fired'|'cooldown'|'off'|'dead'|'unavailable'} 本次按键的结果
+ */
+function fireSmokeStandard(t, ctx) {
+  const c = ctx || {};
+  const R = c.RULES || c.rules || (typeof globalThis !== 'undefined' && globalThis.RULES) || {};
+  const S = R.smokeStandard;
+  if (!S || S.enabled !== true) return 'off';
+  if (!t || t.hp <= 0) return 'dead';
+  if (t.smokeReloadT > 0) return 'cooldown';
+  let spawnCloudFn = c.spawnSmokeCloud;
+  if (!spawnCloudFn && typeof spawnSmokeCloud === 'function') spawnCloudFn = spawnSmokeCloud;
+  if (!spawnCloudFn && typeof require !== 'undefined') {
+    try { spawnCloudFn = require('./tank_cover.js').spawnSmokeCloud; } catch (e) {}
+  }
+  if (!spawnCloudFn) return 'unavailable';
+  const cfg = getWeaponDefaults('secondary', 'smoke');
+  _launchSmokeWall(t, cfg, R, spawnCloudFn);
+  t.smokeReloadT = (typeof cfg.reload === 'number') ? cfg.reload : 14;
+  return 'fired';
+}
+
+/** 标配烟幕的独立装填计时逐帧递减（与副武器槽的 `secondaryReloadT` 互不干扰）。 */
+function updateSmokeStandard(t, dt) {
+  if (t && t.smokeReloadT > 0) t.smokeReloadT -= dt;
 }
 
 // 统一副武器自主开火分发
@@ -809,7 +1111,10 @@ function updateSecondaryWeapon(t, dt, ctx) {
   if (!t || !t.weapons || !t.weapons.secondary) return false;
   const w = t.weapons.secondary;
   if (!w || w.type === 'none') return false;
-  if (w.type === 'turret') return updateSecondaryTurret(t, dt, ctx);
+  // 序 8 ④-1：自动塔三型各自走自己的开火循环；旧键 turret 与 rws 同分支。
+  if (w.type === 'agl') return updateSecondaryAgl(t, dt, ctx);
+  if (w.type === 'sam') return updateSecondarySam(t, dt, ctx);
+  if (w.type === 'turret' || w.type === 'rws') return updateSecondaryTurret(t, dt, ctx);
   return updateSecondaryMount(t, dt, ctx);
 }
 
@@ -818,11 +1123,21 @@ if (typeof module !== 'undefined' && module.exports) {
     WEAPON_DEFAULTS,
     getWeaponDefaults,
     normalizeTankWeapons,
+    SECONDARY_TYPE_POOL,
+    SECONDARY_AUTO_TYPES,
+    SECONDARY_LEGACY_TYPES,
+    isSecondaryAutoType,
+    secondaryModeOf,
+    toggleSecondaryMode,
     isHowitzerMode,
     toggleHowitzer,
     updateSecondaryTurret,
+    updateSecondaryAgl,
+    updateSecondarySam,
     updateSecondaryMount,
     updateSecondaryWeapon,
+    fireSmokeStandard,
+    updateSmokeStandard,
     updateMissileLock,
     fireActiveSecondary,
     fireRocketOne,

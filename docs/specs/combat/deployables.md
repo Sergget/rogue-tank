@@ -53,7 +53,7 @@
 - **第一次 F**：显示预形态，**中心在按下瞬间定格**（之后移动鼠标不再改变落点），但 `angle` 随鼠标实时刷新（可微调朝向）。
 - **第二次 F**：确认 → `pendingMineFields` → `mineFieldDelay` 秒后生成。
 - 排布：沿带长方向等距铺 `n = mineFieldCount` 枚，横向在 `±bandWidth×0.25` 内做 `k%2` 交错（确定性）。**绘制与生成共用同一纯函数 `mineFieldLayout(field)`**（`js/tank_deployables.js`），消除旧实现三份重复公式的「所见非所得」风险。
-- F 的按键语义为**原生 keydown 边沿**（见 [技能与副武器 · 开关类副武器的 F 边沿口径](./abilities-secondary.md#开关类副武器的-f-边沿口径)）。
+- 右键 / F 的按键语义为**原生边沿**（见 [技能与副武器 · 副武器交互的边沿口径](./abilities-secondary.md#副武器交互的边沿口径右键-f)）。
 
 **不向玩家显示雷数（2026-10-22 用户裁定）**：日志只写「雷场已确认 — Ns 后生成」，不再报具体枚数；`mineFieldCount` 仅作密度手感旋钮。
 

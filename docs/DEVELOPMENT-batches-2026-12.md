@@ -367,6 +367,145 @@ D5 日志暴露三个不影响采样、但会误导判读的汇总问题：victo
 - `node scripts/wiki-check.js` → `files=108 pages=78 links=1991 broken=0 anchors=999 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
 - 现行口径已同步：`specs/editor/designer-weapon-config.md`（落地状态表、运行时口径、运行时读取、契约→消费方、验收口径）、`specs/combat/weapon-binding.md`（设计预留例外注记）、`specs/editor.md` §9 摘要；`PLAN.md` §1 第 6 行与 §2.10 序 8 第 ③ 项标 ✅、`DEVELOPMENT.md` §3 与 `AGENTS.md` 指针同步。
 
+
+## §4.227 车库武器固化 · 第四批 ④-1：副武器型别池 6 型与自动塔攻/防模式（2026-12-25）
+
+**前置**：§4.226 运行时读取点落地后按 `PLAN.md` §2.10 序 8 续做第四批；第四批拆四块（④-1 型别池 / ④-2 右键交互 / ④-3 smoke 标配 / ④-4 反炮兵雷达），本条是 ④-1。设计口径 `specs/combat/weapon-binding.md`「副武器型别池（7 → 6 型）」；**现行细则归口 `specs/combat/abilities-secondary.md`「副武器型别池与自动塔攻/防模式」**。
+
+### 1) 结论
+
+- **型别池收敛为 6 型**：`SECONDARY_TYPE_POOL = rws / agl / sam / missile / missile_wire / rocket`（`js/tank_weapons.js`）。三型自动塔共用一套跟踪骨架（独立装填计时 → 待机摆动 / 索敌 → 转向 → 瞄角闸），只在开火一步分叉：
+  - `rws` 自动机枪塔 = 旧键 `turret` 同参同分支（直射 AP、伤害 = 主炮 `base.damage` × 0.5、炮管掩体贯穿判定）。
+  - `agl` 自动榴弹枪塔 = mortar 的轻量自动变体：曲射（`isArc` + `ignoreCover`）、HESH 机制与溅射，不做炮管贯穿掩体判定。
+  - `sam` 自动导弹塔 = missile 的自动化：对准后连续锁定 `lockSeconds` 才发射制导弹，目标切换 / 丢失重新锁定，装填从发射起算。
+- **池外旧键保留机制、不进池**：`turret`（= `rws` 别名）/ `mortar` / `mine_layer` / `smoke` / `howitzer` 仍在 `WEAPON_DEFAULTS.secondary` 与分发里，既有数据与卡牌照常工作。
+- **自动塔不响应手动击发**：`tryFireSecondary` / `updateSecondaryMount` 对自动塔四键一律拒收；`fireActiveSecondary` 的 `turret` / `rws` 分支仍委托自动塔循环（与改动前一致），`agl` / `sam` 只走帧循环。
+- **攻/防模式（仅自动塔）**：`RULES.weapons.secondaryModes`（`enabled` 默认 `false`）。攻击 = 车体前向 120° 扇区、射程 ×1.0；防御 = 车尾方向 180°、射程 ×0.85。开关关闭时与改动前逐位一致（全向索敌、`nearestEnemyTo` + 射程判断）。切换唯一入口 `toggleSecondaryMode(t)`，非自动塔或开关关闭返回 `null` 且不写状态；页面层只走 F 的原生 keydown 边沿。
+- **页面接线**：battle / bench 的主循环按自动塔四键驱动 `updateSecondaryWeapon`；F 边沿切模式并给出日志反馈；HUD 文案、图标、`btnF.title`、状态栏随模式开关如实显示；`secondaryTurretPose` 对四键出位姿（弹道起点与绘制同源）。3D 页无副武器，未涉及。
+
+### 2) 本批补定的口径（与设计页原写法的差异，待用户复核）
+
+- **`agl` / `sam` 与模式档位的数值全是占位值 `[PLACEHOLDER]`**（`WEAPON_DEFAULTS.secondary.agl/sam`、`RULES.weapons.secondaryModes`），未经标定；`secondaryModes.enabled` 默认 `false`（按「默认值 ≠ 标定值」纪律）。
+- **卡牌白名单 `WEAPON_SECONDARY_TYPES` 暂不登记三型自动塔**：该表是「卡牌可引用的型别」，且 `test-cards` 契约要求表内每型至少 1 张升级卡；登记而无卡即死配置（首次登记时 `test-cards` 判红，已回退）。升级卡随 ⑤ 配表一并登记；入库校验走 `RULES.weaponTypes.secondary`（已含三型）。
+- **「`mortar` / `mine_layer` 不出现在型别下拉」这条验收尚无落点**：设计器的副武器型别下拉不存在（设计器只导出 `howitzer` 曲射模式），要到 ⑤ 配表才建；当前由 `SECONDARY_TYPE_POOL` 单点约束。
+- **`smoke` 仍占副武器槽**（④-3 未做）；`howitzer` 不在 6 型池内（它是主炮曲射模式的载体）。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`（exit 0）；`tsc --noEmit` 零输出（exit 0）。
+- 新增 `scripts/test-secondary-pool.js`（已登记进 `scripts/run-tests.js`）→ 83 条全过：① 型别池与池外旧键（负向）、② 6 型可实例化 + 自动塔三路手动入口拒收（负向）、③ rws ≡ 旧键 turret 与默认零回归、④ 攻/防扇区 / 射程 / 切换语义、⑤ agl 曲射越掩体、⑥ sam 锁定 / 重新锁定 / 装填、⑦ 池外旧键照常、⑧ 页面与模块接线形状。
+- `npm test` → **91 通过 / 0 失败 / 91 项 / 166.5s**（exit 0）。
+- `npm run test:browser` → **九链全绿**（exit 0，236 条 PASS / 0 条 FAIL）。
+- `node scripts/wiki-check.js` → `files=108 pages=78 links=1996 broken=0 anchors=1001 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
+- 首轮 `npm test` 查出 1 项失败（`test-bench-tools`：玩家可见日志文案含内部常量 `RULES.weapons.secondaryModes.enabled`）——已改为「副炮塔当前全向自主开火，攻/防模式未启用」，上列数字是修后重跑的结果。
+- 现行口径已同步：`specs/combat/abilities-secondary.md`（新增「副武器型别池与自动塔攻/防模式」节）、`specs/combat/weapon-binding.md`（落地状态表两行改「已落地」+ 落地注记 + 验收口径）、`specs/combat.md` §4 / §8.2 / §20 摘要、`specs/combat/index.md`；`PLAN.md` §1 第 6 行与 §2.10 序 8 第 ④ 项、`DEVELOPMENT.md` §3 与 `AGENTS.md` 指针同步。
+
+
+## §4.228 车库武器固化 · 第四批 ④-2：右键 = 副武器主交互（2026-12-25）
+
+**前置**：§4.227（④-1 型别池与自动塔攻/防模式）。设计口径 `specs/combat/weapon-binding.md`「键位：右键成为副武器主交互」；**现行细则归口 `specs/combat/abilities-secondary.md`「副武器主交互分派（右键 / F）」与「副武器交互的边沿口径（右键 / F）」**。
+
+### 1) 结论
+
+- **键位**：`js/tank_bindings.js` 登记 `secondaryInteract: ['f', 'mouse2']`（右键 + F 双键值；键值可为数组，输入控制器按数组逐键路由边沿动作、`isDown` 任一键即真），旧 `fireSecondary` 的键位 / 说明行 / 顺序项退役；`ACTION_INFO` 文案改为「鼠标右键 / F」。
+- **入口统一**：battle `secondaryInteract()` / bench `benchSecondaryInteract()`——画布右键 `mousedown`（`e.button === 2`）、F 的原生 `keydown` 边沿（`e.repeat` 过滤）、HUD 的 F 按钮 `click` 三路共用。分派：自动塔切攻/防模式；`missile` 激活/取消、`mine_layer` 预形态/确认、`howitzer` 曲射/直射各推进一次；手动型（`mortar` / `missile_wire` / `rocket`）**点按发射 1 次**。
+- **帧轮询删除**：两页主循环不再有 `isDown('fireSecondary')` 轮询；「按住连发」语义按用户 2026-10-29 裁定退役（右键 = 点按发射 1 次，非按住连发；F 与右键同功能）。
+- **2D 开镜退役**：`aimMode` / `cam._aimZoomed` 及其 zoom 1.6× 消费段整体删除（用户裁定「开镜无迁移问题」）。
+- **3D**：`tank_3d.html` 拦截 `contextmenu`，右键与 F 走同一入口 `secondaryInteract3d()`（3D 切片不发放副武器卡，无副武器时为空操作）。
+- **可见文案**：两页与 `js/tank_hud_panel.js` 的 F 相关文案统一为「右键 / F」「点按发射 1 次」。
+
+### 2) 本批补定的口径（与设计页 / 既有页的差异，待用户复核）
+
+- **F 不再按住连发**——这是行为变更：手动击发类（`mortar` / `rocket` / `missile_wire`）从「按住逐帧轮询」改为「点按一次发射 1 次」。既有页 `abilities-secondary.md` 的「"按住连发"类保持逐帧轮询」与 bench 同口径段的「轮询本身保留」已按 ④-2 改写并留沿革注记。
+- **浏览器端 `KEY_BINDINGS` 不是全局**（`tank_bindings.js` 包在 IIFE 里，只导出 `TANK_BINDINGS_KEY_BINDINGS`）——此前 bench 的 `typeof KEY_BINDINGS !== 'undefined'` 判据恒假、一直回落硬编码 `'f'`，「改键自动跟随」实际未生效；本批两页改读 `TANK_BINDINGS_KEY_BINDINGS.secondaryInteract`。
+- **`test-bench-parity.js` 段②-b 判据改写**：原「三类 `force !== true` 守卫 + 帧轮询通道保留」随轮询删除失效，改为「入口存在 + 三类各自返回 + 边沿监听 + 右键同入口 + 右键菜单拦截 + 无帧轮询负向」。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`（exit 0）；`tsc --noEmit` 零输出（exit 0）。
+- `scripts/test-bindings.js` → 全过：键值数组查重、`secondaryInteract = ['f','mouse2']`、`fireSecondary` 退役（负向）、多键值动作 keydown 边沿（`e.repeat` 不重复）/ `isDown`、说明行文案。
+- `scripts/test-weapon-keypress.js` → PASS：F 改走 `secondaryInteract` 边沿；新增「按住 F（含 20 次自动重复 keydown）只击发 1 次」。
+- `scripts/test-bench-parity.js` / `scripts/test-secondary-pool.js` / `scripts/test-bench-tools.js` / `scripts/test-hud-panel.js` → 全过。
+- `npm test` → **91 通过 / 0 失败 / 91 项**（exit 0）。
+- `npm run test:browser` → **九链全绿**（exit 0，236 条 PASS / 0 条 FAIL）。
+- `node scripts/wiki-check.js` → `files=108 pages=78 links=1998 broken=0 anchors=1002 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
+- 首轮 `npm test` 查出 1 项失败（`test-card-picker-extra`：导弹未激活 title 的断言写死旧文案「按 F 激活索敌」）——已改为新文案并重跑；浏览器链在首轮即全绿，上列数字是最终代码上的结果。
+- 现行口径已同步：`specs/combat/abilities-secondary.md`（副武器系统首段、主交互分派、边沿口径、型别池操作列）、`specs/combat/weapon-binding.md`（落地状态表 + 键位节落地注记 + 实施入口 + 验收口径）、`specs/combat.md` §4 / §8.2 / §20 摘要、`specs/combat/index.md`、`specs/combat/arc-fire.md` 与 `specs/combat/deployables.md` 的交叉链接；`PLAN.md` §1 第 6 行与 §2.10 序 8 第 ④ 项、`DEVELOPMENT.md` §3 与 `AGENTS.md` 指针同步。
+
+
+## §4.229 车库武器固化 · 第四批 ④-3：smoke 全车标配（G 键，不占副武器槽）（2026-12-25）
+
+**前置**：§4.228（④-2 右键交互）。设计口径 `specs/combat/weapon-binding.md` 型别池下的 `smoke` 条；**现行细则归口 `specs/combat/abilities-secondary.md`「烟幕标配（G 键，2026-12-25）」**。
+
+### 1) 结论
+
+- **键位**：`KEY_BINDINGS.smoke = 'g'`（用户 2026-12-25 裁定）；`ACTION_INFO` / `ACTION_ORDER` 同步登记。
+- **共享入口**：`js/tank_weapons.js` 新增 `fireSmokeStandard(t, ctx)` / `updateSmokeStandard(t, dt)`——朝炮塔朝向抛射烟墙，独立装填 `smokeReloadT`，不占副武器槽；发射几何抽成 `_launchSmokeWall`，与槽位旧键 `smoke` 分支共用。关停开关 `RULES.smokeStandard.enabled`（默认 `true`）。
+- **页面**：battle `fireSmokeF` / bench `benchFireSmoke` 只做 UI 反馈；两页主循环递减装填；bench 补 `updateSmoke(dt)` 与烟团绘制（此前 bench 的烟团既不消散也不绘制）。
+- **卡牌下架**：删除 `weapon_secondary_smoke` / `weapon_secondary_smoke_rapid` / `weapon_secondary_smoke_upgrade` 三张卡（卡池 211 → 208），`WEAPON_SECONDARY_TYPES` 去掉 `smoke`；`RULES.weaponTypes.secondary` 与槽位 `smoke` 分支保留（旧数据入库校验不受影响）。旧存档经 `replayRestoredRunCardsIfPending` 的「卡表里已无此卡：静默跳过」自动腾出槽位。
+- **bench 炮击测试入口从 G 让到 H**（`benchTestStrike: 'h'`，仅测试台注册）。
+
+### 2) 本批补定的口径（与设计页的差异，待用户复核）
+
+- **触发键 G 是用户 2026-12-25 裁定的**——设计页只写了「全车标配、不占副武器槽」，没写键位。
+- **ESS 卡不存在**：设计页写「卡牌『发动机排气拉烟（ESS）』升级为移动拉烟」——卡池里没有这张卡，无可改造对象，未做。
+- **Strv 103B「smoke ×2 双管」与「全车标配」冲突**：留在 ⑤ 配表裁定。
+- **3D 切片不接烟幕**（3D 页不发放副武器卡）。
+- **默认开启**：`smokeStandard.enabled` 默认 `true`（用户裁定的标配特性、沿用既有数值、非占位值）；要回退一键关停。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`（exit 0）；`tsc --noEmit` 零输出（exit 0）。
+- 新增 `scripts/test-smoke-standard.js`（已登记进 `scripts/run-tests.js`）→ 36 条全过：① 键位与无重复键、② 抛射几何 / 独立装填 / 开关关闭 / 死亡（负向）、③ 不占槽且与槽位旧键互不干扰、④ 装填递减、⑤ 三张卡下架与白名单（负向）、⑥ 页面接线形状。
+- `scripts/test-recent-mods.js` ④ 段改为「标配 + 槽位旧键保留」；`scripts/test-browser-r3.cjs` 炮击用例改按 H；`validate-content.js` exit 0；`audit-content.js` exit 0（2 条稀有度单调性警告为既有的，与本批无关）。
+- `npm test` → **92 通过 / 0 失败 / 92 项**（exit 0）。
+- `npm run test:browser` → **九链全绿**（exit 0，236 条 PASS / 0 条 FAIL）。
+- `node scripts/wiki-check.js` → `files=108 pages=78 links=2003 broken=0 anchors=1005 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
+- 首轮 `npm test` 查出 1 项失败（`test-card-picker`：副武器分组计数基线 33 未随卡牌下架更新）——已改为 30 并重跑；浏览器链在首轮即全绿，上列数字是最终代码上的结果。
+- 现行口径已同步：`specs/combat/abilities-secondary.md`（新增「烟幕标配（G 键）」节、型别池池外旧键条、烟幕弹移除条）、`specs/combat/weapon-binding.md`（落地状态表 + `smoke` 条落地注记 + 实施入口 + 验收口径）、`specs/combat.md` §4 / §20 摘要、`specs/combat/index.md`、`specs/cards/card-viewer.md` 卡牌数（211 → 208，2026-12-25 实测）；`PLAN.md` §1 第 6 行与 §2.10 序 8 第 ④ 项、`DEVELOPMENT.md` §3 与 `AGENTS.md` 指针同步。
+
 ### 4) 后续批次
 
-④ 型别池 6 型 / 右键交互 / smoke 标配 / 反炮兵雷达 → ⑤ 22+4 配表。
+④-4 反炮兵雷达 → ⑤ 22+4 配表。
+
+## §4.230 车库武器固化 · 第四批 ④-4：反炮兵雷达（玩家被动卡 + 敌方 G 类固有）（2026-12-25）
+
+**前置**：§4.229（④-3 smoke 全车标配）。设计口径 `specs/combat/weapon-binding.md`「反炮兵雷达」——**用户 2026-12-25 定稿**（先定设计再写：设计页原本未定的身份判据 / 玩家被动卡 / 暴露语义三处由用户裁定）；**现行细则归口同页「反炮兵雷达」**。
+
+### 1) 结论
+
+- **身份判据**：敌方 G 类 ≡ 运行时 `tankClass === 'spg'`（⑤ 字母分级落地时映射到它，判据不动）；玩家 / 友军自行火炮 ≡ `isHowitzerMode(t)`。直射主炮、`callStrike` 空中支援、副武器都不算。
+- **玩家侧**：四张被动卡（`cards/cb_radar*.json`）——反炮兵雷达（rare）/ 测向窗口延长（rare，叠 2）/ 扇区收窄（rare）/ 多源测向（epic）。敌方 G 类开火后在窗口内显示来袭方位：屏幕边缘扇面 + 小地图扇区，**只给方向不给坐标**（`radarThreats()` 返回项只有 `angle` / `sectorDeg` / `remain`）。占一个被动技能槽。
+- **敌方侧**：玩家 / 友军曲射在滚窗内累计达阈值 ⇒ 炮位暴露；暴露期间敌方 AI 对该单位的接战判定忽略隐蔽与视线遮断，并把炮位写入警觉记忆。
+- **纯逻辑**：`js/tank_radar.js`（新模块，无 DOM、Node 可测）；`RULES.radar` 新块（`enabled` 默认 `false`，数值全为占位值）。
+- **接线**：`fireTank` 击发成功后记录；`aiDecideEnemy` 消费暴露；绘制在 `tank_battledraw.js`（屏幕边缘扇面 / 暴露徽标）与 `tank_minimap.js`（小地图扇区），battle / bench 同源。
+
+### 2) 本批补定的口径（与设计页原写法的差异，待用户复核）
+
+- **暴露语义**（设计页只写「暴露不吃隐蔽 / 烟幕减免」）：落为「`_camoMul` 归 1 + `los` 视为真 + 写 `lastKnownPlayerPos`」，并让暴露期内不清记忆——否则同帧就被「重获视线即清除」抹掉、条款无净效果。
+- **累计口径**（设计页只写「射击累计 2s（窗口累计制）」）：落为「每次曲射击发计 `shotWeightSeconds`、滚窗 `windowSeconds` 内累计 ≥ `detectSeconds`」，全部读模拟时钟 `simNow()`、时间戳哨兵用 `null` / `typeof`。
+- **卡牌资格**：三张升级卡带 `requiresPassive: 'cb_radar'`（新校验字段，口径同 ability 的 `requiresAbility`）；总开关关闭时四张卡都不进抽卡池（不开死卡）。
+- **数值**：`detectSeconds: 2` / `windowSeconds: 6` / `shotWeightSeconds: 1` / `cbxExposureSeconds: 8` / 玩家侧 `6s / 30° / 1 个`——均为占位值 `[PLACEHOLDER]`；现有车型装填 1.4~2.6s，滚窗 6s 内可容纳 2 发。
+- **默认关闭**：`RULES.radar.enabled` 默认 `false`（占位数值未标定）——开启后机制才生效。
+- **敌方 spg 目前是直射而非曲射**：玩家侧提示按「spg 开火」触发，不要求曲射。
+- **bench**：敌军不跑 `aiDecide`、无自动开火 ⇒ 敌人实验室新增按钮「敌方火炮开火一次」作方位来源的单点验证入口；bench 无小地图。
+- **3D 切片不接雷达**（与 ④-3 同口径）。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`（exit 0）；`tsc --noEmit` 零输出（exit 0）。
+- 新增 `scripts/test-radar.js`（已登记进 `scripts/run-tests.js`）→ 74 条全过：① `RULES.radar` 形状与默认关闭、② 击发记录 / 滚窗累计 / 暴露计时、③ 玩家侧读数与方位列表（负向：无坐标 / 距离 / 射手引用）、④ 真实 `aiDecideEnemy` 的暴露期门控与到期恢复、⑤ 真实 `fireTank` 集成（击发成功才记录、空中支援不算）、⑥ 卡牌校验与资格、⑦ 两页接线形状、⑧ 绘制纯函数。
+- `scripts/test-card-picker.js` 基线随四张新卡更新（208 → 212、技能 23 → 27、被动 8 → 12）；`scripts/test-recent-mods.js` ⑤ 段补 `RULES.radar` 消费方；`validate-content.js` exit 0；`audit-content.js` exit 0（2 条稀有度单调性警告为既有的，与本批无关）。
+- `npm test` → **93 通过 / 0 失败 / 93 项**（exit 0）。
+- `npm run test:browser` → **九链全绿**（exit 0，236 条 PASS / 0 条 FAIL）。
+- `node scripts/wiki-check.js` → `files=108 pages=78 links=2003 broken=0 anchors=1005 anchorBad=0 path=0 struct=0 template=0`（全部通过）。
+- 首轮 `npm test` 查出 1 项失败（`test-card-picker`：技能 / 被动分组计数基线未随四张新卡更新）——已改为 27 / 12 并重跑；雷达新测试首轮 7 条失败（AI 记忆同帧被「重获视线即清除」抹掉、四键未进 `PASSIVE_KEYS` 白名单、bench 形状断言被全文块注释剥离误吞）——均为实现或测试自身问题，已修；上列数字是最终代码上的结果。
+- 现行口径已同步：`specs/combat/weapon-binding.md`（雷达节改为现行细则 + 落地状态表 + 实施入口 + 验收口径）、`specs/combat.md` §4 / §20 摘要、`specs/combat/index.md`、`specs/cards/card-viewer.md` 卡牌数（208 → 212，2026-12-25 实测）；`PLAN.md` §1 第 6 行与 §2.10 序 8 第 ④ 项、`DEVELOPMENT.md` §3 与 `AGENTS.md` 指针同步。
+
+### 4) 过程教训
+
+- **新共享模块的顶层全局函数必须登记进 `types/globals.d.ts`**（共享模块全局符号的声明表）：漏登记时，其他模块里的 `typeof x === 'function'` 惰性解析守卫在 `tsc --noEmit` 下报 TS2552（`node --check` 与 `npm test` 都看不见）。已补 9 条雷达函数 + 3 条绘制 / 常量声明，并把这条约定写进 `AGENTS.md` §3.4。
+
+### 5) 后续批次
+
+⑤ 22+4 配表。

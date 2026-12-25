@@ -1,0 +1,10 @@
+{
+  "id": "cb_radar_sources",
+  "name": "多源测向",
+  "rarity": "epic",
+  "desc": "被动（需「反炮兵雷达」）：同时显示的敌方炮位 +2（1 → 3 个）。",
+  "effects": [
+    { "type": "passive", "key": "cb_radar_sources", "value": 2, "requiresPassive": "cb_radar" }
+  ],
+  "maxStacks": 1
+}

@@ -219,7 +219,7 @@ function renderPassiveSlots(player, deps, opt) {
 
 // ==================== ⑤ 副武器 F 按钮反馈（2026-11-01 修回归） ====================
 // 事故：bench 的 `#btnF` 一直以 `style="display:none"` 写死在 HTML 里，而**没有任何代码
-//   更新它**——装上副武器后按钮仍隐藏、按 F 无反馈，用户观感就是「副武器卡牌不生效」。
+//   更新它**——装上副武器后按钮仍隐藏、按 右键 / F 无反馈，用户观感就是「副武器卡牌不生效」。
 //   battle 侧这段逻辑在 updateBottomHud 内联（约 55 行），本函数把它收成共享实现。
 // 口径与 battle 完全一致（#C4e / #X5 / #J4）：
 //   未激活 → 角标显示装填秒数；已激活未锁定 → '索' + lock-hunting；锁定中 → 百分比 + lock-on；
@@ -227,11 +227,14 @@ function renderPassiveSlots(player, deps, opt) {
 const SECONDARY_LABELS = {
   turret: '副炮塔', mortar: '车载迫击炮', missile: '反坦克导弹（锁定式）',
   missile_wire: '反坦克导弹（线导式）', rocket: '火箭巢', mine_layer: '布雷器',
-  howitzer: '榴弹炮（曲射/直射可切换）', smoke: '烟幕发射器'
+  howitzer: '榴弹炮（曲射/直射可切换）', smoke: '烟幕发射器',
+  // 序 8 ④-1（2026-12-25 §4.227）：型别池三型自动塔
+  rws: '自动机枪塔', agl: '自动榴弹枪塔', sam: '自动导弹塔'
 };
 const SECONDARY_ICONS = {
   turret: '塔', mortar: '迫', missile: '导', missile_wire: '线',
-  rocket: '火', mine_layer: '雷', howitzer: '榴', smoke: '烟'
+  rocket: '火', mine_layer: '雷', howitzer: '榴', smoke: '烟',
+  rws: '枪', agl: '榴', sam: '弹'
 };
 
 /**
@@ -258,7 +261,7 @@ function renderSecondaryButton(player, deps) {
   _toggleClass(btnF, 'lock-on', false);
 
   let badge = '';
-  let title = '副武器击发（F，按住连发）';
+  let title = '副武器（右键 / F，点按发射 1 次）';
   if (hasSec) {
     const iconEl = _el('btnFIcon');
     if (iconEl) iconEl.textContent = ICONS[secW.type] || 'F';
@@ -272,27 +275,31 @@ function renderSecondaryButton(player, deps) {
       const act = !!player._missileActivated;
       const lk = player._missileLock;
       if (!act) {
-        title = '反坦克导弹（锁定式）：按 F 激活索敌 → 炮塔 ' + mArc + '° 内、' + mRange + ' 距离内目标锁定 ' + mLock + 's 后自动发射；再按 F 取消';
+        title = '反坦克导弹（锁定式）：按 右键 / F 激活索敌 → 炮塔 ' + mArc + '° 内、' + mRange + ' 距离内目标锁定 ' + mLock + 's 后自动发射；再按 右键 / F 取消';
       } else if (lk && lk.target && lk.target.hp > 0) {
         const pct = Math.max(0, Math.min(100, Math.round(lk.t / Math.max(0.001, mLock) * 100)));
         badge = pct + '%';
         _toggleClass(btnF, 'lock-on', true);
-        title = '锁定中 ' + pct + '% — 目标已捕获，锁定完成自动发射（按 F 取消）';
+        title = '锁定中 ' + pct + '% — 目标已捕获，锁定完成自动发射（按 右键 / F 取消）';
       } else {
         badge = '索';
         _toggleClass(btnF, 'lock-hunting', true);
-        title = '索敌中 — 未找到可锁定目标：需要敌对目标位于炮塔 ±' + mArc + '° 扇形内且距离 ≤ ' + mRange + '（按 F 取消）';
+        title = '索敌中 — 未找到可锁定目标：需要敌对目标位于炮塔 ±' + mArc + '° 扇形内且距离 ≤ ' + mRange + '（按 右键 / F 取消）';
       }
     } else if (secW.type === 'howitzer') {
       const hOn = isHow();
       badge = hOn ? '曲' : '直';
       title = hOn
-        ? '榴弹炮（曲射模式）：按 F 切到直射 — 曲射时左键/空格高抛越掩，落点=鼠标位置'
-        : '榴弹炮（直射模式）：按 F 切到曲射 — 直射时主炮按常规平射弹道';
+        ? '榴弹炮（曲射模式）：按 右键 / F 切到直射 — 曲射时左键/空格高抛越掩，落点=鼠标位置'
+        : '榴弹炮（直射模式）：按 右键 / F 切到曲射 — 直射时主炮按常规平射弹道';
     } else {
-      title = (secW.type === 'turret')
-        ? '副炮塔（自主开火，无需操作）'
-        : ('副武器击发（F，按住连发）：' + (LABELS[secW.type] || secW.type));
+      // 序 8 ④-1：自动塔四键（rws / agl / sam + 旧键 turret）都是「自主开火，无需操作」；
+      //   攻/防开关打开时 F = 切模式（文案如实反映，关闭时不提 F）。
+      const isAuto = secW.type === 'turret' || secW.type === 'rws' || secW.type === 'agl' || secW.type === 'sam';
+      const modesOn = !!(typeof RULES !== 'undefined' && RULES.weapons && RULES.weapons.secondaryModes && RULES.weapons.secondaryModes.enabled === true);
+      title = isAuto
+        ? (modesOn ? '副炮塔（自主开火）：按 右键 / F 切换 攻击 / 防御 模式' : '副炮塔（自主开火，无需操作）')
+        : ('副武器（右键 / F，点按发射 1 次）：' + (LABELS[secW.type] || secW.type));
     }
   }
   btnF.title = title;

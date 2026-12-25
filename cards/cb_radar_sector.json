@@ -1,0 +1,10 @@
+{
+  "id": "cb_radar_sector",
+  "name": "扇区收窄",
+  "rarity": "rare",
+  "desc": "被动（需「反炮兵雷达」）：来袭方位扇区半角收窄 10°（30° → 20°）。",
+  "effects": [
+    { "type": "passive", "key": "cb_radar_sector", "value": 10, "requiresPassive": "cb_radar" }
+  ],
+  "maxStacks": 1
+}

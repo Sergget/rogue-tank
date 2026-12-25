@@ -82,22 +82,27 @@ ok(/updateDrones\(dt, \{ player, entities \}\)/.test(bench), '无人机按 battl
 ok(/updateDeployables\(dt, \{ entities \}\)/.test(bench), '部署物驱动（炮塔索敌/地雷触发）仍在');
 ok(/updateMissileLock\(player, dt, fireCtx\)/.test(bench), '导弹锁定逐帧驱动仍在');
 
-// ---------- 段②-b：F 键原生边沿（开关类副武器） ----------
-const guardCount = (bench.match(/if\(force !== true\) return;/g) || []).length;
-ok(guardCount >= 3, `开关类副武器三类都有边沿守卫（force !== true return × ${guardCount} ≥ 3）`);
-ok(/sec\.type === 'missile'[\s\S]{0,80}if\(force !== true\) return;/.test(bench), 'missile 只认边沿');
-ok(/sec\.type === 'mine_layer'[\s\S]{0,120}if\(force !== true\) return;/.test(bench), 'mine_layer 只认边沿');
-ok(/sec\.type === 'howitzer'[\s\S]{0,80}if\(force !== true\) return;/.test(bench), 'howitzer 只认边沿（#X5）');
+// ---------- 段②-b：副武器主交互（右键 / F 边沿，序 8 ④-2） ----------
+ok(/function benchSecondaryInteract\(\)/.test(bench) && !/tryBenchSecondaryFire/.test(bench),
+   'bench 副武器入口 = benchSecondaryInteract()（旧 tryBenchSecondaryFire 已退役；负向）');
+ok(/sec\.type === 'missile'[\s\S]{0,400}return;/.test(bench)
+  && /sec\.type === 'mine_layer'[\s\S]{0,300}return;/.test(bench)
+  && /sec\.type === 'howitzer'[\s\S]{0,200}return;/.test(bench),
+  'missile / mine_layer / howitzer 三类开关副武器各自推进一次后返回');
 ok(/addEventListener\('keydown', \(e\) => \{[\s\S]{0,400}e\.repeat/.test(bench),
    'bench 有原生 keydown 边沿监听且过滤 e.repeat（与 battle #F7 同口径）');
-ok(/KEY_BINDINGS\.fireSecondary/.test(bench), '边沿监听从共享键位表取 fireSecondary（不写死 "f"）');
+ok(/TANK_BINDINGS_KEY_BINDINGS\.secondaryInteract/.test(bench), '边沿监听从共享键位表取 secondaryInteract（不写死 "f"）');
 ok(/\^\(input\|textarea\|select\)\$/.test(bench), '边沿监听在输入框聚焦时不响应（卡牌搜索框打字不会开火）');
 // 负向（2026-10-26 当日缺陷）：**不得**用 devPanel 开合当门控——面板持久化开着时会把 F 整条链路吞掉，
 // 症状是「装好副武器按 F 没反应」，实测由用户报回。唯一合法门控是输入框焦点。
 const fListener = (bench.match(/window\.addEventListener\('keydown', \(e\) => \{[\s\S]*?\n\}\);/) || [''])[0];
 ok(!/benchPanelOpen/.test(fListener), '负向：F 边沿监听不得以 devPanel 开合为门控');
-ok(/if\(input\.isDown\('fireSecondary'\)\) tryBenchSecondaryFire\(\);/.test(bench),
-   '帧轮询通道保留给连续击发类（开关类由 force 守卫拦下）');
+ok(!/isDown\('fireSecondary'\)/.test(bench) && !/isDown\('secondaryInteract'\)/.test(bench),
+   '负向：主循环不再帧轮询副武器交互键（点按一次 = 一次，非按住连发）');
+ok(/canvas\.addEventListener\('mousedown', e=>\{ if\(e\.button===2\)\{ e\.preventDefault\(\); benchSecondaryInteract\(\); \} \}\);/.test(bench),
+   '鼠标右键调同一入口 benchSecondaryInteract()');
+ok(/canvas\.addEventListener\('contextmenu', e=>\{ e\.preventDefault\(\); return false; \}\);/.test(bench),
+   'bench 画布拦截浏览器右键菜单');
 
 // ---------- 段②-c：曲射散布圈（瞄准语义可见） ----------
 ok(/sigmaSpread/.test(bench), 'bench 绘制曲射散布圈（落点可见）');

@@ -1,0 +1,10 @@
+{
+  "id": "cb_radar",
+  "name": "反炮兵雷达",
+  "rarity": "rare",
+  "desc": "被动：敌方自行火炮开火后，显示来袭方位（屏幕边缘与小地图扇区，只给方向不给坐标），持续 6s。",
+  "effects": [
+    { "type": "passive", "key": "cb_radar", "value": 1 }
+  ],
+  "maxStacks": 1
+}

@@ -193,6 +193,8 @@ declare function superstructureAngle(t: any): number;
 declare function engineLocalX(t: any): number;
 
 declare function drawTank(ctx: any, t: any): void;
+declare function drawRadarBearings(ctx: any, list: any[], geom: any): void;   // 序 8 ④-4：屏幕边缘来袭方位扇面
+declare function drawBatteryExposedBadge(ctx: any, remainSeconds: number, x: number, y: number): void;   // 序 8 ④-4：炮位暴露徽标
 declare function drawBrokenTracks(ctx: any, t: any): void;
 declare function drawCharredHull(ctx: any, t: any): void;
 declare function drawFireGlow(ctx: any, t: any): void;
@@ -413,6 +415,7 @@ declare function minimapLayout(worldW: number, worldH: number, mmW: number, mmH:
 declare function worldToMinimap(layout: any, wx: number, wy: number): { x: number; y: number };
 declare function worldRectToMinimap(layout: any, minX: number, minY: number, maxX: number, maxY: number): { x: number; y: number; w: number; h: number };
 declare function drawMinimap(ctx: any, opts: any): void;
+declare function drawRadarSectors(ctx: any, layout: any, opts: any): void;   // 序 8 ④-4：反炮兵雷达小地图方位扇区
 
 // 卡牌系统（js/tank_cards.js，P-09 / §2.13）
 declare var CARD_RARITIES: string[];
@@ -423,6 +426,7 @@ declare var AMMO_KEYS: string[];
 declare var AMMO_FIELDS: string[];
 declare var ABILITY_KEYS: string[];
 declare var PASSIVE_KEYS: string[];
+declare var RADAR_PASSIVE_KEYS: string[];   // 序 8 ④-4：反炮兵雷达四键
 declare var ECONOMY_FIELDS: string[];
 declare var ARMOR_PARTS: string[];
 declare var ARMOR_FACES: string[];
@@ -545,6 +549,17 @@ declare function updateStrikes(dt: number, entities?: any[], ctx?: any): Array<{
 declare function activeStrikes(): any[];
 declare function clearStrikes(owner?: any): number;
 declare function strikeDamage(owner: any, dmgMult?: number): number;
+
+// 反炮兵雷达（js/tank_radar.js，序 8 ④-4 / 2026-12-25 §4.230）
+declare function radarConfig(): any;
+declare function radarEnabled(): boolean;
+declare function isRadarSpg(t: any): boolean;
+declare function isRadarBattery(t: any): boolean;
+declare function radarRecordShot(shooter: any, now?: number): string;
+declare function radarExposureRemain(t: any, now?: number): number;
+declare function radarBatteryExposed(t: any, now?: number): boolean;
+declare function radarPlayerStats(player: any): { active: boolean; windowSeconds: number; sectorDeg: number; maxSources: number };
+declare function radarThreats(player: any, enemies: any[], now?: number): Array<{ angle: number; sectorDeg: number; remain: number }>;
 
 // 战术护盾（js/tank_shield.js，P-17 子目标 3 阶段 2）
 declare function shieldConfig(): any;

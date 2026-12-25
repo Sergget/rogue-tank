@@ -2260,7 +2260,9 @@ function drawTankHud(ctx, t){
 const SECONDARY_TURRET_SCALE = 0.62;
 
 function secondaryTurretPose(t){
-  if(!t || !t.weapons || !t.weapons.secondary || t.weapons.secondary.type !== 'turret') return null;
+  // 序 8 ④-1：型别池三型自动塔（rws / agl / sam）与旧键 turret 共用副炮塔绘制
+  const secType = t && t.weapons && t.weapons.secondary && t.weapons.secondary.type;
+  if(secType !== 'turret' && secType !== 'rws' && secType !== 'agl' && secType !== 'sam') return null;
   const hullLen = t.hullLen || 120;
   const turLen = t.turLen || 38, turWid = t.turWid || 34;
   const s = SECONDARY_TURRET_SCALE;
@@ -2964,6 +2966,69 @@ function _paintGroundTexture(ctx, biome, baseSeed, x0, y0, w, h){
   ctx.restore();
 }
 
+/**
+ * 反炮兵雷达：屏幕边缘来袭方位扇面（序 8 ④-4，2026-12-25 §4.230）。
+ * **只画方向**：扇面锚在屏幕边缘、指向来袭方位，不画坐标与距离。
+ * @param {CanvasRenderingContext2D} ctx 画布上下文（屏幕空间）
+ * @param {Array<{angle:number, sectorDeg:number, remain:number}>} list js/tank_radar.js radarThreats 的输出
+ * @param {{cx:number, cy:number, halfW:number, halfH:number}} geom 屏幕中心与边缘矩形半宽/半高（已内缩 margin）
+ */
+function drawRadarBearings(ctx, list, geom){
+  if(!ctx || !Array.isArray(list) || !list.length || !geom) return;
+  for(const it of list){
+    const ux = Math.cos(it.angle), uy = Math.sin(it.angle);
+    let t = Infinity;
+    if(ux > 1e-6) t = Math.min(t, geom.halfW / ux); else if(ux < -1e-6) t = Math.min(t, -geom.halfW / ux);
+    if(uy > 1e-6) t = Math.min(t, geom.halfH / uy); else if(uy < -1e-6) t = Math.min(t, -geom.halfH / uy);
+    if(!Number.isFinite(t)) continue;
+    const ax = geom.cx + ux * t, ay = geom.cy + uy * t;
+    const half = (Math.max(0, it.sectorDeg) * Math.PI / 180) / 2;
+    const fade = Math.max(0, Math.min(1, (it.remain || 0) / 1.5));   // 窗口末 1.5s 淡出
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.6 * fade;
+    ctx.translate(ax, ay);
+    ctx.fillStyle = 'rgba(90,220,255,0.30)';
+    ctx.strokeStyle = 'rgba(90,220,255,0.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 30, it.angle - half, it.angle + half);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.font = 'bold 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(200,240,255,0.95)';
+    ctx.fillText('炮位', -ux * 44, -uy * 44);
+    ctx.restore();
+  }
+}
+
+/**
+ * 反炮兵雷达：炮位暴露徽标（序 8 ④-4）。remainSeconds <= 0 时不画。
+ * @param {CanvasRenderingContext2D} ctx 画布上下文（屏幕空间）
+ * @param {number} remainSeconds 暴露剩余秒数（js/tank_radar.js radarExposureRemain 的输出）
+ * @param {number} x 徽标中心 x
+ * @param {number} y 徽标中心 y
+ */
+function drawBatteryExposedBadge(ctx, remainSeconds, x, y){
+  if(!ctx || !(remainSeconds > 0)) return;
+  const text = `炮位暴露 ${remainSeconds.toFixed(1)}s`;
+  ctx.save();
+  ctx.font = 'bold 13px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 18;
+  ctx.fillStyle = 'rgba(120,20,20,0.78)';
+  ctx.strokeStyle = 'rgba(255,120,90,0.95)';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(x - w / 2, y - 12, w, 24);
+  ctx.strokeRect(x - w / 2, y - 12, w, 24);
+  ctx.fillStyle = '#ffd9cf';
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     drawTank,
@@ -3004,6 +3069,8 @@ if (typeof module !== 'undefined' && module.exports) {
     drawClassBadge,
     alertIndicatorFor,     // #P2：警戒状态归并（纯函数，可 Node 测）
     drawAlertIndicator,    // #P2：警戒图标绘制（? / !）
+    drawRadarBearings,     // 序 8 ④-4：反炮兵雷达屏幕边缘来袭方位扇面（只给方向）
+    drawBatteryExposedBadge,   // 序 8 ④-4：炮位暴露徽标
     drawGround,
     secondaryTurretPose,
     drawSecondaryTurret,

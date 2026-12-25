@@ -36,15 +36,17 @@ ok(Object.keys(B.KEY_BINDINGS).length > 0, 'KEY_BINDINGS 非空');
   const seen = new Set();
   let dup = null;
   for (const [name, key] of Object.entries(B.KEY_BINDINGS)) {
-    const k = String(key).toLowerCase();
-    if (k !== String(key)) dup = dup || `${name}=${key} 未小写规范化`;
-    if (seen.has(k)) dup = dup || `${name}=${key} 与其他动作重复`;
-    seen.add(k);
+    for (const k0 of B.keysOf(key)) {          // 多键值动作（数组）逐键查重
+      const k = String(k0).toLowerCase();
+      if (k !== String(k0)) dup = dup || `${name}=${k0} 未小写规范化`;
+      if (seen.has(k)) dup = dup || `${name}=${k0} 与其他动作重复`;
+      seen.add(k);
+    }
   }
   ok(dup === null, `键值无重复且全部小写规范化（${dup || 'ok'}）`);
 }
 for (const required of ['moveForward','moveBackward','turnLeft','turnRight','fire','ammoNext','ammoPrev',
-  'fireSecondary','supportRepair','supportMedkit',
+  'secondaryInteract','supportRepair','supportMedkit',
   'supportExtinguish','panelStatus','panelDev','pauseToggle','altMoveForward']) {
   ok(B.KEY_BINDINGS[required] !== undefined, `必需动作 ${required} 存在`);
 }
@@ -53,7 +55,9 @@ ok(B.KEY_BINDINGS.switchWeapon === undefined, 'switchWeapon（旧 F 切换语义
 ok(B.KEY_BINDINGS.abilityOverdrive === undefined, 'abilityOverdrive（超装填 V 专属键）已移除（#H3 2026-09-21——只经技能池 1/2/3）');
 ok(B.KEY_BINDINGS.abilityStrike === undefined, 'abilityStrike（炮击 G 专属键）已移除（#U41 2026-10-19——同 #H3 先例，只经技能池 1/2/3）');
 ok(B.KEY_BINDINGS.abilityShield === undefined, 'abilityShield（护盾 H 专属键）已移除（#U41 2026-10-19——同 #H3 先例，只经技能池 1/2/3）');
-ok(B.KEY_BINDINGS.fireSecondary === 'f', 'F 键绑定 fireSecondary（直接击发副武器，#C4e 反转）');
+ok(Array.isArray(B.KEY_BINDINGS.secondaryInteract) && B.KEY_BINDINGS.secondaryInteract.join() === 'f,mouse2',
+  '副武器主交互 = 鼠标右键 + F 双键值（序 8 ④-2，用户 2026-10-29 裁定）');
+ok(B.KEY_BINDINGS.fireSecondary === undefined, '旧 fireSecondary 键位已退役（F 不再有独立语义；负向）');
 ok(B.KEY_BINDINGS.fire === ' ' && B.KEY_BINDINGS.panelDev === '`' && B.KEY_BINDINGS.pauseToggle === 'escape',
   '关键键位形态（空格/反引号/escape）符合 e.key 规范化约定');
 ok(B.KEY_BINDINGS.ammoNext === 'e' && B.KEY_BINDINGS.ammoPrev === 'q',
@@ -104,6 +108,19 @@ ok(B.KEY_BINDINGS.ammoNext === 'e' && B.KEY_BINDINGS.ammoPrev === 'q',
   win.fire('keydown', { key: 'g', preventDefault(){} });
   ok(input3.keys['g'] === true && strikeFired === false, '未注册动作 → 键仍登记（updateSigma 同形消费）但不路由');
   input3.detach();
+
+  // 多键值动作（序 8 ④-2）：F 的 keydown 边沿路由到 secondaryInteract；右键由页面鼠标监听调同一处理函数
+  const input5 = B.createInputController({
+    actions: { secondaryInteract(){ fired.push('secondaryInteract'); } },
+    gate: () => true, settings: () => ({})
+  });
+  win.fire('keydown', { key: 'f', preventDefault(){} });
+  win.fire('keydown', { key: 'f', preventDefault(){}, repeat: true });
+  ok(fired.filter(x => x === 'secondaryInteract').length === 1, 'secondaryInteract：F keydown 触发一次（e.repeat 不重复）');
+  ok(input5.isDown('secondaryInteract') === true, 'isDown 读多键值动作（数组任一键按下即为真）');
+  win.fire('keyup', { key: 'f' });
+  ok(input5.isDown('secondaryInteract') === false, 'keyup 后 isDown=false');
+  input5.detach();
 
   // 无 window（Node）环境不抛错
   delete global.window;
@@ -172,8 +189,12 @@ ok(B.KEY_BINDINGS.ammoNext === 'e' && B.KEY_BINDINGS.ammoPrev === 'q',
 // ---------- 6) #C4e（2026-09-17）：ACTION_INFO 文案反映「F=直接击发副武器（按住连发），主炮=左键/空格」 ----------
 {
   ok(B.ACTION_INFO.fire.desc.indexOf('副武器') === -1, 'fire 文案不再含副武器（主炮专属，#C4e）');
-  ok(B.ACTION_INFO.fireSecondary.desc.indexOf('副武器') !== -1, 'fireSecondary 文案 = 副武器击发（#C4e 反转）');
-  ok(B.ACTION_INFO.fireSecondary.desc.indexOf('连发') !== -1, 'fireSecondary 文案含按住连发语义（#C4e）');
+  ok(B.ACTION_INFO.secondaryInteract.desc.indexOf('副武器') !== -1, 'secondaryInteract 文案 = 副武器交互（序 8 ④-2）');
+  ok(B.ACTION_INFO.secondaryInteract.keys.indexOf('右键') !== -1 && B.ACTION_INFO.secondaryInteract.keys.indexOf('F') !== -1,
+    'secondaryInteract 键位文案含右键与 F');
+  ok(B.ACTION_INFO.secondaryInteract.desc.indexOf('连发') === -1, 'secondaryInteract 文案不再含按住连发语义（点按一次 = 一次；负向）');
+  ok(B.ACTION_INFO.fireSecondary === undefined && B.ACTION_ORDER.indexOf('fireSecondary') < 0,
+    'fireSecondary 说明行与顺序项已删除（负向）');
 }
 
 console.log(fails === 0 ? '\n\u2713 test-bindings 全部通过' : `\n\u2717 ${fails} 项失败`);

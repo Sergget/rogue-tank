@@ -331,6 +331,39 @@ function drawMinimap(ctx, opts) {
   ctx.restore();
 }
 
+/**
+ * 反炮兵雷达：小地图来袭方位扇区（序 8 ④-4，2026-12-25 §4.230）。
+ * 从 origin（玩家世界坐标）向外画固定半径的扇形——**只表达方向，不表达距离**。
+ * @param {CanvasRenderingContext2D} ctx 画布上下文（屏幕空间）
+ * @param {object} layout minimapLayout 的返回值
+ * @param {{x:number, y:number, w:number, h:number, origin:{x:number,y:number}, list:Array}} opts
+ *        小地图框（屏幕 px）+ 玩家世界坐标 + radarThreats 的输出
+ */
+function drawRadarSectors(ctx, layout, opts) {
+  if (!ctx || !layout || !opts || !opts.origin || !Array.isArray(opts.list) || !opts.list.length) return;
+  const o = worldToMinimap(layout, opts.origin.x, opts.origin.y);
+  const r = Math.min(opts.w, opts.h) * 0.42;
+  const ox = opts.x + o.x, oy = opts.y + o.y;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(opts.x, opts.y, opts.w, opts.h);
+  ctx.clip();
+  for (const it of opts.list) {
+    const half = (Math.max(0, it.sectorDeg) * Math.PI / 180) / 2;
+    const fade = Math.max(0, Math.min(1, (it.remain || 0) / 1.5));
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.arc(ox, oy, r, it.angle - half, it.angle + half);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(90,220,255,${(0.18 + 0.2 * fade).toFixed(3)})`;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(90,220,255,0.9)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     minimapLayout,
@@ -339,6 +372,7 @@ if (typeof module !== 'undefined' && module.exports) {
     // 2026-10-18：公路整链多边形 / 补给点标记的纯换算（Node 可测）
     roadCoverPolygonPoints,
     minimapSupplyMarks,
-    drawMinimap     // #U5：供 Node 生图/测试校验小地图渲染
+    drawMinimap,    // #U5：供 Node 生图/测试校验小地图渲染
+    drawRadarSectors   // 序 8 ④-4：反炮兵雷达小地图方位扇区（只给方向）
   };
 }

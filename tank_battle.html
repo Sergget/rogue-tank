@@ -110,7 +110,7 @@
   #abilityBtns .abtn.skill-btn{border-color:#5cc8ff; color:#5cc8ff;}
   #abilityBtns .abtn.skill-btn:hover{background:rgba(92,200,255,0.15);}
   /* #J4（2026-09-30 用户反馈「导弹无法发射」）：锁定式导弹的激活/锁定状态可视化。
-     此前 `_missileActivated` 激活后**没有任何 UI 反馈**——玩家按 F 之后若炮塔没对准目标
+     此前 `_missileActivated` 激活后**没有任何 UI 反馈**——玩家按 右键 / F 之后若炮塔没对准目标
      （±30° 扇形）或目标在 600px 射程外，导弹既不发也不提示，表现为「按了没反应」。
      两态：lock-hunting = 已激活但未锁定（琥珀脉动，「在找目标」）；lock-on = 锁定计时中（绿色）。 */
   #abilityBtns .abtn.lock-hunting{border-color:var(--amber); color:var(--amber);
@@ -489,7 +489,7 @@
         <button class="abtn" id="btn4" title="修理箱 (4)">修<span class="cd" id="cd4"></span><span class="num">4</span></button>
         <button class="abtn" id="btn5" title="医疗包 (5)">医<span class="cd" id="cd5"></span><span class="num">5</span></button>
         <button class="abtn" id="btn6" title="自动灭火器 (6)">灭<span class="cd" id="cd6"></span><span class="num">6</span></button>
-        <button class="abtn skill-btn" id="btnF" title="副武器击发（F，按住连发）" style="display:none;"><span id="btnFIcon">F</span><span class="cd" id="cdF"></span><span class="num">F</span></button>
+        <button class="abtn skill-btn" id="btnF" title="副武器（右键 / F，点按发射 1 次）" style="display:none;"><span id="btnFIcon">F</span><span class="cd" id="cdF"></span><span class="num">F</span></button>
       </div>
     </div>
     <div class="hudZone" id="hudSkills">
@@ -736,6 +736,9 @@
   <script src="js/tank_minimap.js"></script>
   <!-- R-1 武器槽位解耦 + 阶段六 6.2 副炮塔运行时（tank_cards 的 weapon 效果依赖 WEAPON_DEFAULTS，须先加载） -->
   <script src="js/tank_weapons.js"></script>
+  <!-- 序 8 ④-4（2026-12-25 §4.230）：反炮兵雷达纯逻辑层。须在 tank_weapons.js 之后（读 isHowitzerMode），
+       tank_cards.js / tank_fire.js / tank_ai.js 之前（各自惰性解析本模块的全局函数）。 -->
+  <script src="js/tank_radar.js"></script>
   <script src="js/tank_cards.js"></script>
   <script src="js/tank_boss.js"></script>
   <script src="js/tank_physics.js"></script>
@@ -1011,7 +1014,9 @@ const input = createInputController({
         playSound('ui');
       }
     },
-    // #C4e（2026-09-17）：F 键不再注册边沿动作——按住连发由主循环 isDown('fireSecondary') 轮询
+    smoke: () => fireSmokeF(),                      // 序 8 ④-3：G = 全车标配烟幕（不占副武器槽）
+    // 序 8 ④-2：F 不在输入控制器注册边沿动作——副武器主交互（右键 / F）由原生 keydown 边沿监听
+    //   与画布右键 mousedown 共用 secondaryInteract()（见下方「副武器主交互」）。
     panelStatus: () => {                              // Tab：状态面板（与 dev/log/cards 组互斥，共用呼入/呼出策略）
       const willOpen = !statusOpen;
       showPanelGroup(willOpen ? 'status' : 'none');
@@ -1139,7 +1144,7 @@ document.getElementById('skillSlot3')?.addEventListener('click', (e) => onSkillS
 document.getElementById('btn4')?.addEventListener('click', tryRepairKit);
 document.getElementById('btn5')?.addEventListener('click', tryMedkit);
 document.getElementById('btn6')?.addEventListener('click', tryExtinguish);
-document.getElementById('btnF')?.addEventListener('click', () => trySecondaryFire(true));   // #C4e：F 按钮=击发副武器（force：绕过键盘边沿）
+document.getElementById('btnF')?.addEventListener('click', () => secondaryInteract());   // 序 8 ④-2：HUD 的 F 按钮与右键 / F 同一入口
 // #H3（2026-09-30）：技能槽选择面板的取消/关闭（Esc 亦可，走下方 keydown 门控）
 document.getElementById('skillSlotPickerCancel')?.addEventListener('click', () => {
   closeSkillSlotPicker();
@@ -1153,55 +1158,77 @@ document.getElementById('bossBriefing')?.addEventListener('click', (e) => {
   if(e.target && e.target.id === 'bossBriefing') closeBossBriefing();
 });
 
-// 2026-09-17 #C4e：F 键 = 直接击发副武器（按住连发），不再承担主/副切换。
-// 主炮=左键/空格专属（tryFirePrimary），副武器=F 专属（tryFireSecondary，目标=鼠标世界点）；
-// turret 型为设计例外（自瞄副炮塔由主循环 updateSecondaryWeapon 自主驱动，点击/按 F 不响应）。
-const SECONDARY_LABELS = { turret:'副炮塔', mortar:'车载迫击炮', missile:'反坦克导弹（锁定式）', missile_wire:'反坦克导弹（线导式）', rocket:'火箭巢', mine_layer:'布雷器', howitzer:'榴弹炮（曲射/直射可切换）', smoke:'烟幕发射器' };
+// 2026-09-17 #C4e：F 键 = 直接击发副武器，不再承担主/副切换。
+// 序 8 ④-2（§4.228）：副武器主交互 = 鼠标右键 / F（点按一次 = 一次，非按住连发）；
+// 主炮=左键/空格专属（tryFirePrimary），副武器=右键 / F（secondaryInteract → tryFireSecondary，目标=鼠标世界点）；
+// 自动塔（rws / agl / sam + 旧键 turret）为设计例外（自瞄，由主循环 updateSecondaryWeapon 自主驱动，交互键只切模式）。
+const SECONDARY_LABELS = { turret:'副炮塔', mortar:'车载迫击炮', missile:'反坦克导弹（锁定式）', missile_wire:'反坦克导弹（线导式）', rocket:'火箭巢', mine_layer:'布雷器', howitzer:'榴弹炮（曲射/直射可切换）', smoke:'烟幕发射器', rws:'自动机枪塔', agl:'自动榴弹枪塔', sam:'自动导弹塔' };
 // #X5（2026-10-20）：howitzer 补图标「榴」——此前缺项回落成字母 F，与「F=击发」混淆。
-// 2026-10-23：smoke 补图标「烟」。
-const SECONDARY_ICONS = { turret:'塔', mortar:'迫', missile:'导', missile_wire:'线', rocket:'火', mine_layer:'雷', howitzer:'榴', smoke:'烟' };
-function trySecondaryFire(force){   // #F7：force=true 时绕过 mine_layer 键盘边沿（HUD 按钮入口）
+// 2026-10-23：smoke 补图标「烟」。2026-12-25 序 8 ④-1：型别池三型自动塔补图标「枪 / 榴 / 弹」。
+const SECONDARY_ICONS = { turret:'塔', mortar:'迫', missile:'导', missile_wire:'线', rocket:'火', mine_layer:'雷', howitzer:'榴', smoke:'烟', rws:'枪', agl:'榴', sam:'弹' };
+// 序 8 ④-1（§4.227）：自动塔四键 = 型别池 rws / agl / sam + 旧键 turret（自主开火，F 只切攻/防模式）。
+function isAutoSecondaryType(type){ return type === 'turret' || type === 'rws' || type === 'agl' || type === 'sam'; }
+// 攻/防模式开关是否打开（RULES.weapons.secondaryModes.enabled）；关闭时 F 对自动塔无操作。
+function secondaryModesEnabled(){ return !!(RULES && RULES.weapons && RULES.weapons.secondaryModes && RULES.weapons.secondaryModes.enabled === true); }
+// 自动塔攻/防模式切换（F 单次按下 = 一次切换）。模式状态由 js/tank_weapons.js 的 toggleSecondaryMode
+// 单一定义（RULES.weapons.secondaryModes 关闭时返回 null、不写状态）；这里只负责 UI 反馈。
+function toggleSecondaryModeF(){
+  if(!player || player.hp <= 0) return;
+  const sec = player.weapons && player.weapons.secondary;
+  if(!sec || !isAutoSecondaryType(sec.type)) return;
+  const tgl = (typeof toggleSecondaryMode === 'function') ? toggleSecondaryMode : null;
+  if(!tgl){ pushLog('副炮塔模式切换不可用（武器模块未能载入）', 'COVER'); return; }
+  const mode = tgl(player);
+  if(!mode){ pushLog('副炮塔当前全向自主开火，攻/防模式未启用', 'COVER'); return; }
+  playSound('ui');
+  pushLog(mode === 'defense'
+    ? '副炮塔：防御模式 — 只打车尾方向 180°、射程稍近'
+    : '副炮塔：攻击模式 — 只打车体前向扇区、射程远', 'PEN');
+}
+// 序 8 ④-3（§4.229，用户 2026-10-29 裁定）：全车标配烟幕（G 键）——共享实现
+//   js/tank_weapons.js fireSmokeStandard，这里只负责 UI 反馈。独立装填 smokeReloadT，不占副武器槽。
+function fireSmokeF(){
+  if(!player || player.hp <= 0) return;
+  if(!fireCtx) return;
+  const fire = (typeof fireSmokeStandard === 'function') ? fireSmokeStandard : null;
+  if(!fire){ pushLog('烟幕不可用（武器模块未能载入）', 'COVER'); return; }
+  const r = fire(player, fireCtx);
+  if(r === 'fired'){ pushLog('烟幕 — 朝炮塔前方投射烟墙', 'COVER'); playSound('ui'); }
+  else if(r === 'cooldown'){ pushLog(`烟幕装填中 — 剩余 ${Math.max(0, player.smokeReloadT || 0).toFixed(1)}s`, 'COVER'); }
+}
+// 序 8 ④-2（§4.228，用户 2026-10-29 裁定）：**副武器主交互**——鼠标右键 / F / HUD 的 F 按钮
+//   共用这一入口，「点按一次 = 一次」：自动塔切攻/防模式；手动型发射 1 次（非按住连发）；
+//   开关类（missile 激活/取消、mine_layer 预形态/确认、howitzer 曲射/直射）推进一次状态。
+//   只在**边沿**被调用（原生 keydown / mousedown / click），主循环不再逐帧轮询 F。
+function secondaryInteract(){
   if(!player || !player.weapons) return;
   const sec = player.weapons.secondary;
   if(!sec || sec.type === 'none'){
-    pushLog('未安装副武器（可在卡牌奖励中选择副武器），F 无效', 'COVER');
+    pushLog('未安装副武器（可在卡牌奖励中选择副武器），右键 / F 无效', 'COVER');
     return;
   }
   if(!fireCtx) return;   // 战斗外无 fireCtx（HUD 按钮也仅在战斗态显示）
-  // #E5（2026-09-20）锁定制反坦克导弹：F = 激活索敌 → 锁定 → 锁定后立即发射。
-  // （线导式 missile_wire 的 F = 直接发射 + 鼠标比例引导，仍走下方 fireActiveSecondary。）
-  // #F7（2026-09-20 浏览器实测发现）：激活是**开关**（再按 F 取消），若走主循环逐帧轮询
-  //（下方 `input.isDown('fireSecondary')`），按住 F 期间会**每帧翻转**——实测按住 250ms
-  // 内出现 9 次 true/false 交替，松手后的最终状态取决于帧数奇偶，玩家轻按一下 F 约有
-  // 一半概率停在「已取消」，表现为「导弹按 F 没反应」。与 mine_layer 同口径处理：
-  // 开关类副武器只认**原生 keydown 边沿**（下方独立监听），帧轮询分支直接 return。
-  if(sec.type === 'missile'){
-    if(force === true) tryActivateMissileLock();
-    return;
-  }
-  // #E4（2026-09-20）布雷器：F 第一次显示雷场预形态，再按一次确认 → 4s 后生成雷场。
-  // #F7（2026-09-20 浏览器实测发现）：主循环对 F 是逐帧轮询（isDown），一次按住跨 ≥2 帧
-  // 会把「预览→确认」在同一次按键内连走（预览名存实亡、体感"一按就预约"）。mine_layer
-  // 改为**原生 keydown 边沿**处理（下方独立监听，靠浏览器 e.repeat 过滤按住自动重复），
-  // 帧轮询分支直接 return；HUD 按钮 click 走 force=true 直调。
-  if(sec.type === 'mine_layer'){
-    if(force === true) handleMineFieldF();
-    return;
-  }
-  // #X5（2026-10-20 用户裁定「F = 曲射/直射切换」）：榴弹炮槽同属开关类，主循环轮询分支
-  //   直接 return —— 切换只走原生 keydown 边沿（下方独立监听）与 HUD 按钮 click(force=true)。
-  //   与 missile/mine_layer 同口径：绝不能在这里每帧调 toggle（会每帧翻转）。
-  if(sec.type === 'howitzer'){
-    if(force === true) toggleHowitzerF();
-    return;
-  }
-  const fired = tryFireSecondary(fireCtx);
-  if(fired && sec.type !== 'turret') playSound('ui');
+  // #E5（2026-09-20）锁定制反坦克导弹：激活索敌 → 锁定 → 锁定后立即发射；再按一次取消。
+  if(sec.type === 'missile'){ tryActivateMissileLock(); return; }
+  // #E4（2026-09-20）布雷器：第一次显示雷场预形态，再按一次确认 → 4s 后生成雷场。
+  if(sec.type === 'mine_layer'){ handleMineFieldF(); return; }
+  // #X5（2026-10-20 用户裁定「F = 曲射/直射切换」）：榴弹炮槽本身不发射，只切模式。
+  if(sec.type === 'howitzer'){ toggleHowitzerF(); return; }
+  // 序 8 ④-1：自动塔（rws / agl / sam + 旧键 turret）自主开火，交互键只切攻/防模式。
+  if(isAutoSecondaryType(sec.type)){ toggleSecondaryModeF(); return; }
+  // 手动型（mortar / missile_wire / rocket）：点按发射 1 次。
+  if(tryFireSecondary(fireCtx)) playSound('ui');
 }
 
-// #F7（2026-09-20）：mine_layer / missile 的 F 边沿监听——「松手→再按」才算一次
-//（mine_layer 三态：预形态 → 确认 → 拒绝；missile 两态：激活 → 取消），
-// 与主循环的按住连发语义解耦。门控对齐输入控制器（局外菜单/面板打开时不响应）。
+// 序 8 ④-2（§4.228）：副武器主交互的**原生 keydown 边沿**（F）——与画布右键 mousedown、
+//   HUD 的 F 按钮共用同一入口 secondaryInteract()。「松手→再按」才算一次（e.repeat 过滤按住
+//   自动重复）；门控对齐输入控制器（局外菜单 / 面板打开时不响应）。
+//   键位取共享键位表 TANK_BINDINGS_KEY_BINDINGS.secondaryInteract（右键 + F 双键值）。
+function isSecondaryInteractKey(e){
+  const kb = (typeof TANK_BINDINGS_KEY_BINDINGS !== 'undefined' && TANK_BINDINGS_KEY_BINDINGS) ? TANK_BINDINGS_KEY_BINDINGS.secondaryInteract : null;
+  const keys = Array.isArray(kb) ? kb : [kb || 'f'];
+  return keys.indexOf(String((e && e.key) || '').toLowerCase()) >= 0;
+}
 window.addEventListener('keydown', (e) => {
   if(e && e.repeat) return;                                   // 按住自动重复不算新的一次
   // #H3（2026-09-30）：技能槽选择面板打开时，Esc 关闭面板并吞掉该次按键
@@ -1214,18 +1241,9 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if(String((e && e.key) || '').toLowerCase() !== 'f') return;
+  if(!isSecondaryInteractKey(e)) return;
   if(inMenuState() || statusOpen || devOpen) return;
-  const p = player;
-  const sec = p && p.weapons && p.weapons.secondary;
-  if(!sec || !fireCtx) return;
-  if(sec.type === 'mine_layer') handleMineFieldF();
-  else if(sec.type === 'missile') tryActivateMissileLock();
-  // #X5（2026-10-20 用户裁定「F = 曲射/直射切换」）：榴弹炮槽同属**开关类**——
-  //   该槽本身不发射（射击走主炮左键/空格），F 对它只切模式。
-  //   ⚠️ 必须在本原生 keydown 边沿处理（e.repeat 已在上方过滤）：若放到主循环
-  //   `input.isDown('fireSecondary')` 轮询里读，按住期间会**每帧翻转**（§8.2 明令禁止）。
-  else if(sec.type === 'howitzer') toggleHowitzerF();
+  secondaryInteract();
 });
 
 // #X5：榴弹炮曲射/直射切换（F 单次按下 = 一次切换）。
@@ -1243,15 +1261,15 @@ function toggleHowitzerF(){
   const on = tgl(player);
   playSound('ui');
   if(on){
-    pushLog('榴弹炮：曲射模式 — 主炮高抛越掩，落点 = 鼠标位置（散布圈内），按 F 切回直射', 'PEN');
+    pushLog('榴弹炮：曲射模式 — 主炮高抛越掩，落点 = 鼠标位置（散布圈内），按 右键 / F 切回直射', 'PEN');
   } else {
-    pushLog('榴弹炮：直射模式 — 主炮恢复平射，按 F 切回曲射', 'COVER');
+    pushLog('榴弹炮：直射模式 — 主炮恢复平射，按 右键 / F 切回曲射', 'COVER');
   }
 }
 
 // ================= #E5 锁定制反坦克导弹（F 激活 → 索敌 → 锁定 → 立即发射） =================
 // 与线导式的区别：F 一旦按下即进入激活态，逐帧由 updateMissileLock 在炮塔 ±lockArcDeg 扇形内
-// 索敌并计时；锁定完成立即发射制导弹；再次按 F 取消激活。
+// 索敌并计时；锁定完成立即发射制导弹；再次按 右键 / F 取消激活。
 // #J4（2026-09-30 用户反馈「导弹无法发射」）：本机制**需要玩家把炮塔对准目标并保持**，
 //   而旧版激活后没有任何可见反馈 —— 炮塔未对准（超出 ±lockArcDeg 扇形）或目标在射程外时
 //   导弹既不发也不提示，玩家只能得到「按了 F 没反应」。现补齐三处反馈：
@@ -1287,7 +1305,7 @@ function tryActivateMissileLock(){
   player._missileHintT = 0;        // #J4：无目标提示计时（主循环消费）
   player._missileHintShown = false; // #J4：每次激活只提示一次
   const p = missileLockParams();
-  pushLog(`导弹激活 — 索敌中：需炮塔 ±${Math.round(p.arcDeg)}° 内、${Math.round(p.range)}px 内目标，锁定 ${p.lockSeconds}s 后自动发射（再按 F 取消）`, 'PEN');
+  pushLog(`导弹激活 — 索敌中：需炮塔 ±${Math.round(p.arcDeg)}° 内、${Math.round(p.range)}px 内目标，锁定 ${p.lockSeconds}s 后自动发射（再按 右键 / F 取消）`, 'PEN');
   playSound('ui');
 }
 
@@ -2000,13 +2018,17 @@ function drawAllyOrderMarkers(ctx){  if(!run || flow.state !== 'battle') return;
   ctx.restore();
 }
 // #A7：按住左键持续开火（fireTank 内建 reloadT/breech 门控，天然保证射速间隔）；
-// 2026-09-17 #C4e：左键=主炮专属（tryFirePrimary；副武器=F 键专属）；
+// 2026-09-17 #C4e：左键=主炮专属（tryFirePrimary；副武器=右键 / F）；
 // ESC 暂停（flow!=='battle'）与面板打开（statusOpen/devOpen）时不连发；窗口失焦/鼠标移出画布复位防卡住。
 let mouseFireHeld = false;
-// #11（2026-10-15）：右键按住开镜（zoom 放大 + 视角向准星偏移）
-let aimMode = false;
-canvas.addEventListener('mousedown', e => { if(e.button === 2) aimMode = true; });
-canvas.addEventListener('mouseup', e => { if(e.button === 2) aimMode = false; });
+// 序 8 ④-2（§4.228）：鼠标右键 = 副武器主交互，与 F 触发**同一入口** secondaryInteract()。
+//   2D 的「右键按住开镜」按用户 2026-10-29 裁定退役（2D/2.5D 视角不存在开镜）。
+canvas.addEventListener('mousedown', e => {
+  if(e.button !== 2) return;
+  e.preventDefault();
+  if(inMenuState() || statusOpen || devOpen) return;
+  secondaryInteract();
+});
 canvas.addEventListener('contextmenu', e => { e.preventDefault(); return false; });
 canvas.addEventListener('mousedown', e=>{
   if(inMenuState()) return;
@@ -2202,7 +2224,7 @@ function renderPause(){
   // 键位说明改为从共享键位表渲染（js/tank_bindings.js）——与测试台测试面板同源，
   // 增改键位只改 KEY_BINDINGS/ACTION_INFO 一处。
   const bindRows = describeBindings({
-    move:1, fire:1, ammoCycle:1, skillPool:1, fireSecondary:1,
+    move:1, fire:1, ammoCycle:1, skillPool:1, secondaryInteract:1, smoke:1,
     supportRepair:1, supportMedkit:1, supportExtinguish:1,
     commandFollow:1, commandMove:1, commandFocus:1, reloadClip:1,
     panelStatus:1, panelCards:1, panelDev:1, pauseToggle:1
@@ -2320,8 +2342,8 @@ function updateStatusPanel(){
     const pType = (wpn.primary && wpn.primary.type) || 'standard';
     const sType = (wpn.secondary && wpn.secondary.type) || 'none';
     const P_LABEL = { standard:'标准主炮', autocannon:'速射机炮', double_barrel:'双联火炮', railgun:'电磁轨道炮', clip:'弹夹炮' };
-    const S_LABEL = { none:'无', turret:'副炮塔', mortar:'车载迫击炮', missile:'反坦克导弹', rocket:'火箭巢', mine_layer:'布雷器', howitzer:'榴弹炮（曲射）' };
-    stWeapon.textContent = `主武器 ${P_LABEL[pType] || pType} · 副武器 ${S_LABEL[sType] || sType}${sType !== 'none' ? '（F 击发' + (sType === 'turret' ? '，副炮塔自主' : '') + '）' : ''}`;
+    const S_LABEL = { none:'无', turret:'副炮塔', mortar:'车载迫击炮', missile:'反坦克导弹', rocket:'火箭巢', mine_layer:'布雷器', howitzer:'榴弹炮（曲射）', rws:'自动机枪塔', agl:'自动榴弹枪塔', sam:'自动导弹塔' };
+    stWeapon.textContent = `主武器 ${P_LABEL[pType] || pType} · 副武器 ${S_LABEL[sType] || sType}${sType === 'none' ? '' : isAutoSecondaryType(sType) ? '（副炮塔自主' + (secondaryModesEnabled() ? '，F 切攻/防' : '') + '）' : '（右键 / F 击发）'}`;
   }
   const stMob = document.getElementById('stMob');
   if(stMob) stMob.textContent = `极速 ${vm.speedKmh > 0 ? vm.speedKmh : tankKmh(player)}km/h · 马力 ${Math.round(vm.enginePower)}hp`;
@@ -2671,7 +2693,7 @@ function assignBossArmament(boss, bossNumber){
     const pType = (w.primary && w.primary.type) || 'standard';
     const sType = (w.secondary && w.secondary.type) || 'none';
     const P_LABEL = { standard:'标准主炮', autocannon:'速射机炮', double_barrel:'双联火炮', railgun:'电磁轨道炮', clip:'弹夹炮' };
-    const S_LABEL = { none:'无', turret:'副炮塔', mortar:'车载迫击炮', missile:'锁定式导弹', missile_wire:'线导式导弹', rocket:'火箭巢', mine_layer:'布雷器', howitzer:'榴弹炮（曲射）' };
+    const S_LABEL = { none:'无', turret:'副炮塔', mortar:'车载迫击炮', missile:'锁定式导弹', missile_wire:'线导式导弹', rocket:'火箭巢', mine_layer:'布雷器', howitzer:'榴弹炮（曲射）', rws:'自动机枪塔', agl:'自动榴弹枪塔', sam:'自动导弹塔' };
     pushLog(`BOSS 武备：${P_LABEL[pType] || pType} + ${S_LABEL[sType] || sType}｜改装 ${names}`, 'CRIT');
   }
   return applied;
@@ -4776,7 +4798,7 @@ function pickCard(card){
     if(ef.type === 'ability'){
       showGainToast(`已获得主动技能：${ABILITY_KEY_HINT[ef.key] || ef.key}`);
     } else if(ef.type === 'weapon' && (ef.slot || 'secondary') === 'secondary' && ef.weaponType){
-      showGainToast(`已安装副武器：${SECONDARY_LABELS[ef.weaponType] || ef.weaponType}（F 键击发）`);
+      showGainToast(`已安装副武器：${SECONDARY_LABELS[ef.weaponType] || ef.weaponType}（右键 / F 击发）`);
     }
   }
 // #9（2026-10-15）：玩家模块/乘员损伤的醒目红色警告（复用 gainToast 容器）
@@ -7316,11 +7338,6 @@ function update(dt){
   // 可见距离屏幕相对化而移除）
   if(run && currentNode && flow.state === 'battle'){
     if(typeof updateCameraLead === 'function') updateCameraLead(cam, mouseScreen.x, mouseScreen.y, dt);
-    // #11（2026-10-15）：右键开镜——zoom 放大 1.6×，松开恢复
-    if(typeof setZoom === 'function'){
-      if(aimMode && !cam._aimZoomed){ cam._aimZoomed = true; cam._preAimZoom = cam.targetZoom; setZoom(cam, cam.targetZoom * 1.6); }
-      else if(!aimMode && cam._aimZoomed){ cam._aimZoomed = false; setZoom(cam, cam._preAimZoom || 1); }
-    }
     updateCamera(cam, player, dt);
   } else {
     cam.leadX = 0; cam.leadY = 0;
@@ -7557,14 +7574,13 @@ function update(dt){
 
   // #A7：按住左键持续开火（门控在 fireTank/fireActiveSecondary 内保证射速间隔）
   // 2026-09-17 #C4e：键位语义反转——左键/空格=主炮专属（tryFirePrimary，空格=双管齐射 salvo）；
-  // F（按住）=副武器专属连发（tryFireSecondary，目标=鼠标世界点），不再切换激活槽。
+  // 序 8 ④-2：副武器 = 右键 / F 的点按交互（secondaryInteract），主循环不再轮询 F。
   if(!isClearing){
     // 生存准备期（isSurvivalPrep）同样禁止开火：伤害总闸虽已拦住结算，但放出的炮弹会在倒计时
     // 结束瞬间同时命中（多波火力叠加），且曳光/爆点视觉会让「无伤」显得可疑。直接不发。
     if(!isSurvivalPrep){
       if(mouseFireHeld && flow.state === 'battle' && !statusOpen && !devOpen) tryFirePrimary(fireCtx);
       if(input.isDown('fire')) tryFirePrimary(fireCtx, true);
-      if(input.isDown('fireSecondary')) trySecondaryFire();   // #C4e：F 按住连发副武器
       // #U42（2026-10-19）：G/H 专属键轮询删除（同 #H3 删 V 轮询先例）——artillery/shield
       //   统一经技能池 skill1/2/3（skillHotkey DISPATCH）触发，键位单一来源。
     }
@@ -7580,12 +7596,12 @@ function update(dt){
     }
   }
 
-  // 2026-09-17 #C4e：turret 型副炮塔为设计例外——装上即逐帧 updateSecondaryWeapon 自主开火
-  // （PLAN 6.2 副炮塔定义，不再依赖已移除的 activeWeaponSlot）；其余副武器由 F 键手动击发，
-  // 待机装填计时 secondaryReloadT 恒递减（与主炮 reloadT 对称）。
+  // 2026-09-17 #C4e：自动塔（rws / agl / sam + 旧键 turret）为设计例外——装上即逐帧
+  // updateSecondaryWeapon 自主开火（PLAN 6.2 副炮塔定义，不再依赖已移除的 activeWeaponSlot）；
+  // 其余副武器由 右键 / F 点按击发，待机装填计时 secondaryReloadT 恒递减（与主炮 reloadT 对称）。
   if(!isClearing && player && player.hp > 0 && player.weapons && player.weapons.secondary && player.weapons.secondary.type !== 'none'){
     const secW = player.weapons.secondary;
-    if(secW.type === 'turret'){
+    if(isAutoSecondaryType(secW.type)){
       if(typeof updateSecondaryWeapon === 'function') updateSecondaryWeapon(player, dt, fireCtx);
     } else if(secW.type === 'rocket' && player._rocketBurst && typeof updateRocketBurst === 'function'){
       // 2026-09-19 #D4：火箭巢逐发队列驱动（burst 进行中接管 secondaryReloadT 计时）
@@ -8106,6 +8122,7 @@ function update(dt){
   // #C4c（2026-09-17）：按技能独立冷却——updateAbilityCds 统一递减 t.abilityCds 池
   // （运行时能力键 + innate 键同池按 key 隔离；旧共享 abilityCdT 助手已废弃，不再调用）
   updateAbilityCds(player, dt);   // 按技能独立冷却递减（artillery/shield/overdrive/... + repair/medkit/extinguish）
+  if(typeof updateSmokeStandard === 'function') updateSmokeStandard(player, dt);   // 序 8 ④-3：标配烟幕独立装填递减
   // #W-G（2026-10-19 用户裁定）：应急护盾（原反应装甲）——低血自动生成 + 冷却递减。
   //   「HP < 10% 时生成 1 个持续 10s 的护盾，冷却 90s，卡牌可缩到 60s」。
   //   参数唯一口径 RULES.cards.emergencyShield（经 emergencyShieldConfig 读取）。
@@ -8738,31 +8755,31 @@ function updateBottomHud(){
         const act = !!player._missileActivated;
         const lk = player._missileLock;
         if(!act){
-          btnF.title = `反坦克导弹（锁定式）：按 F 激活索敌 → 炮塔 ${mArc}° 内、${mRange}px 内目标锁定 ${mLock}s 后自动发射；再按 F 取消`;
+          btnF.title = `反坦克导弹（锁定式）：按 右键 / F 激活索敌 → 炮塔 ${mArc}° 内、${mRange}px 内目标锁定 ${mLock}s 后自动发射；再按 右键 / F 取消`;
         } else if(lk && lk.target && lk.target.hp > 0){
           const pct = Math.max(0, Math.min(100, Math.round(lk.t / Math.max(0.001, mLock) * 100)));
           fBadge = pct + '%';
           btnF.classList.add('lock-on');
-          btnF.title = `锁定中 ${pct}% — 目标已捕获，锁定完成自动发射（按 F 取消）`;
+          btnF.title = `锁定中 ${pct}% — 目标已捕获，锁定完成自动发射（按 右键 / F 取消）`;
         } else {
           // 已激活但没锁到目标：这是「按了 F 导弹不动」的真实成因，必须说清缺什么
           fBadge = '索';
           btnF.classList.add('lock-hunting');
-          btnF.title = `索敌中 — 未找到可锁定目标：需要敌对目标位于炮塔 ±${mArc}° 扇形内且距离 ≤ ${mRange}px（按 F 取消）`;
+          btnF.title = `索敌中 — 未找到可锁定目标：需要敌对目标位于炮塔 ±${mArc}° 扇形内且距离 ≤ ${mRange}px（按 右键 / F 取消）`;
         }
       } else {
-        // #X5（2026-10-20）：榴弹炮 F = 曲射/直射切换 —— 角标显示当前模式（曲/直），
-        //   title 说明「F 切换」。与击发类副武器（按住连发）在文案上明确区分。
+        // #X5（2026-10-20）：榴弹炮交互键 = 曲射/直射切换 —— 角标显示当前模式（曲/直），
+        //   title 说明「右键 / F 切换」。与手动击发类副武器（点按发射 1 次）在文案上明确区分。
         if(secW.type === 'howitzer'){
           const hOn = (typeof isHowitzerMode === 'function') ? isHowitzerMode(player) : (player._howitzerOn !== false);
           fBadge = hOn ? '曲' : '直';
           btnF.title = hOn
-            ? '榴弹炮（曲射模式）：按 F 切到直射 — 曲射时左键/空格高抛越掩，落点=鼠标位置'
-            : '榴弹炮（直射模式）：按 F 切到曲射 — 直射时主炮按常规平射弹道';
+            ? '榴弹炮（曲射模式）：按 右键 / F 切到直射 — 曲射时左键/空格高抛越掩，落点=鼠标位置'
+            : '榴弹炮（直射模式）：按 右键 / F 切到曲射 — 直射时主炮按常规平射弹道';
         } else {
-          btnF.title = secW.type === 'turret'
-            ? '副炮塔（自主开火，无需操作）'
-            : `副武器击发（F，按住连发）：${SECONDARY_LABELS[secW.type] || secW.type}`;
+          btnF.title = isAutoSecondaryType(secW.type)
+            ? (secondaryModesEnabled() ? '副炮塔（自主开火）：按 右键 / F 切换 攻击 / 防御 模式' : '副炮塔（自主开火，无需操作）')
+            : `副武器（右键 / F，点按发射 1 次）：${SECONDARY_LABELS[secW.type] || secW.type}`;
         }
       }
     }
@@ -9322,6 +9339,31 @@ function drawThreatIndicators(){
   }
 }
 
+// 序 8 ④-4（2026-12-25 §4.230）：反炮兵雷达——屏幕边缘来袭方位扇面 + 炮位暴露徽标。
+//   筛选/聚合由 js/tank_radar.js 的 radarThreats / radarExposureRemain（纯逻辑、可测）完成，
+//   此处只做屏幕空间绘制（绘制函数在 js/tank_battledraw.js，bench 同源）。总开关关闭时恒为空操作。
+function drawRadarOverlay(){
+  if(typeof radarThreats !== 'function' || !player) return;
+  const margin = 24;
+  const list = radarThreats(player, aiEnemiesCache);
+  if(list.length){
+    drawRadarBearings(ctx, list, {
+      cx: canvas.width / 2, cy: canvas.height / 2,
+      halfW: canvas.width / 2 - margin, halfH: canvas.height / 2 - margin
+    });
+  }
+  const remain = radarExposureRemain(player);
+  if(remain > 0){
+    drawBatteryExposedBadge(ctx, remain, canvas.width / 2, 92);
+    if(!player._radarExposedLogged){
+      player._radarExposedLogged = true;
+      pushLog(`炮位暴露 — 敌方已锁定你的曲射炮位（${Math.ceil(remain)}s）`, 'COVER');
+    }
+  } else if(player._radarExposedLogged){
+    player._radarExposedLogged = false;
+  }
+}
+
 // 2026-10-30 MS2 复查（用户需求）：敌人刷新后，屏幕边缘**红色小箭头**指向最近的敌人方向。
 // 与既有 drawThreatIndicators（琥珀、仅接战敌人、728px 内）的差异：
 //   · 触发 = 波次敌人**刷新后 8s 内**（不是接战后）——锚点落位在防线上，玩家此时还看不见；
@@ -9834,7 +9876,7 @@ function draw(){
 
   // ================= 2026-10-22（第五批 B2-1）雷场绘制：带状（与生成同源） =================
   // 已确认（pendingMineFields）：红色虚线带 + 雷点 + 倒计时；
-  // 预形态（player._mineFieldPreview）：绿色半透明带 + 雷点 + 「再按 F 确认布设」。
+  // 预形态（player._mineFieldPreview）：绿色半透明带 + 雷点 + 「再按 右键 / F 确认布设」。
   // 雷点坐标一律来自 js/tank_deployables.js 的 `mineFieldLayout(field)`（修 #Z5：旧实现
   // 绘制/生成各写一份圆环分布公式，导致「看到的位置 ≠ 实际生成的位置」）。
   const _drawMineBand = (field, style) => {
@@ -9878,7 +9920,7 @@ function draw(){
     ctx.save();
     _drawMineBand(pv, { fill: 'rgba(126,217,87,0.14)', stroke: 'rgba(126,217,87,0.9)', dash: [6, 6], dot: 'rgba(126,217,87,0.9)' });
     ctx.fillStyle = 'rgba(200,255,190,0.95)'; ctx.font = '12px monospace'; ctx.textAlign = 'center';
-    ctx.fillText('再按 F 确认布设', pv.x, pv.y - ((pv.wid || 56) / 2) - 10);
+    ctx.fillText('再按 右键 / F 确认布设', pv.x, pv.y - ((pv.wid || 56) / 2) - 10);
     ctx.restore();
   }
 
@@ -10219,6 +10261,7 @@ function draw(){
   // ---- #N5 视口外来袭威胁方向（琥珀箭头：已接战且在可开火距离内、但不在视口内的敌人） ----
   drawThreatIndicators();
   drawWaveSpawnIndicators();
+  drawRadarOverlay();
 
   // 炮口环形装填进度（屏幕空间绘制，贴合玩家炮口屏幕坐标，防二次摄像机变换）
   if(aimStyle === 'crosshair'){
@@ -10273,6 +10316,16 @@ function draw(){
       // 2026-10-30 防线式波次：encounter 节点全防线清空之前不画（与世界层同判据）
       exitZone: (currentNode.boss || currentNode.exitX === Infinity || !battleExitUnlocked()) ? null : { x: currentNode.exitX }
     });
+    // 序 8 ④-4：反炮兵雷达小地图扇区（只给方向不给坐标；无雷达卡 / 总开关关闭 ⇒ 空列表零回归）
+    if(typeof radarThreats === 'function' && player){
+      const _radarList = radarThreats(player, aiEnemiesCache);
+      if(_radarList.length){
+        drawRadarSectors(ctx, minimapLayout(currentNode.w, currentNode.h, MM.w, MM.h), {
+          x: canvas.width - MM.w - 10, y: MM.y, w: MM.w, h: MM.h,
+          origin: { x: player.x, y: player.y }, list: _radarList
+        });
+      }
+    }
   }
 
   // ISSUE 17-display → 弹种链 2026-09-13：当前弹种最终属性读出（computeAmmoConfig 叠加卡牌改造）。

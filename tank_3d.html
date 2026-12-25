@@ -536,6 +536,27 @@ canvas.addEventListener('mousemove', e => {
 });
 canvas.addEventListener('mousedown', e => { if(e.button === 0) fireHeld = true; });
 window.addEventListener('mouseup', e => { if(e.button === 0) fireHeld = false; });
+// 序 8 ④-2（§4.228）：右键 = 副武器主交互，与 F 触发**同一入口**。
+//   3D 切片当前不发放副武器卡：玩家无副武器时是空操作；浏览器右键菜单一律拦截。
+function secondaryInteract3d(){
+  const sec = player && player.weapons && player.weapons.secondary;
+  if(!sec || sec.type === 'none' || !fireCtx) return;
+  if(typeof isSecondaryAutoType === 'function' && isSecondaryAutoType(sec.type)){
+    if(typeof toggleSecondaryMode === 'function') toggleSecondaryMode(player);
+    return;
+  }
+  if(typeof tryFireSecondary === 'function') tryFireSecondary(fireCtx);
+}
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); return false; });
+canvas.addEventListener('mousedown', e => { if(e.button === 2){ e.preventDefault(); secondaryInteract3d(); } });
+window.addEventListener('keydown', e => {
+  if(!e || e.repeat) return;
+  const kb = (typeof TANK_BINDINGS_KEY_BINDINGS !== 'undefined' && TANK_BINDINGS_KEY_BINDINGS) ? TANK_BINDINGS_KEY_BINDINGS.secondaryInteract : null;
+  const keys = Array.isArray(kb) ? kb : [kb || 'f'];
+  if(keys.indexOf(String(e.key || '').toLowerCase()) < 0) return;
+  if(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) return;
+  secondaryInteract3d();
+});
 canvas.addEventListener('mouseleave', () => { fireHeld = false; });
 
 // ---------------- 场景初始化 ----------------

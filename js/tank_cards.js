@@ -60,10 +60,15 @@ const DRONE_KINDS = ['scout', 'striker'];
 // #J3（2026-09-30）：`commander_sight`（车长潜望镜/观瞄镜）随**视野距离系统整体退役**而删除 ——
 //   该键的唯一消费者是 battle 的可视圆半径，视野下线后无任何效果通道，留着即死效果卡
 //   （同 2026-09-23 A 档 `recon`/`track_repair` 处置）。视野卡面「+15%/+25% 观测距离」不再存在。
+// 序 8 ④-4（2026-12-25 §4.230）：反炮兵雷达四键（消费方 js/tank_radar.js）。
+//   总开关 RULES.radar.enabled 关闭时四键不进抽卡池（见 cardEligible）——避免发出死卡。
+const RADAR_PASSIVE_KEYS = ['cb_radar', 'cb_radar_window', 'cb_radar_sector', 'cb_radar_sources'];
+
 const PASSIVE_KEYS = ['reactive_armor', 'angle_boost', 'overmatch', 'spall_liner',
   // #W-H（2026-10-19）：模块级防御减伤（消费方 js/tank_physics.js 的 getMultForKey）
   'wet_ammo_rack',   // 湿式弹药架：弹药架受伤 -30%
-  'crew_liner'];     // 成员内衬：成员（crew 6 键）受伤 -20%
+  'crew_liner',      // 成员内衬：成员（crew 6 键）受伤 -20%
+  ...RADAR_PASSIVE_KEYS];   // 序 8 ④-4：反炮兵雷达四键
 
 // 经济效果（M10 落地；schema 先行）
 // #W15（2026-10-20）：`startScore` 已删除——写 `tank.runStartScore` 但全仓零读点，且卡池内无该卡。
@@ -188,10 +193,16 @@ const WEAPON_SLOTS = ['primary', 'secondary'];
 //   WEAPON_DEFAULTS.secondary / fireActiveSecondary 的 wire 分支里，却漏在本白名单外，
 //   导致任何针对线导导弹的 weapon 卡都会被 validateCardEffect 判「weaponType 非法」。
 const WEAPON_SECONDARY_TYPES = ['mortar', 'missile', 'missile_wire', 'rocket', 'mine_layer', 'turret',
+  // 序 8 ④-1（2026-12-25 §4.227）：型别池的三型自动塔 rws / agl / sam **暂不登记在此**——
+  //   本表是「卡牌可引用的型别」白名单，且 test-cards 契约要求表内每型至少 1 张升级卡；
+  //   三型尚无卡牌（配表与升级卡归 ④-5 / 序 8 第五批），登记即死配置。运行时与入库校验走
+  //   RULES.weaponTypes.secondary（已含三型），不受本表影响。
   // #W-I（2026-10-20 用户裁定）：榴弹炮曲射模式是**副武器**（装入后主炮切曲射）
   'howitzer',
-  // 2026-10-23（本批新增）：战术烟幕发射器（一次抛射多团烟雾形成烟墙）。
-  'smoke'];
+  // 序 8 ④-3（2026-12-25 §4.229）：smoke 移出本表——烟幕已改全车标配（G 键、不占副武器槽），
+  //   三张烟幕卡（安装 / 速射 / 密度）随之下架；副武器槽的 smoke 分支作为池外旧键保留机制。
+  //   入库校验仍走 RULES.weaponTypes.secondary（含 smoke），旧数据不受影响。
+];
 // #W-I（2026-10-19）：howitzer 为**模式**而非独立武器类型——不进主炮类型表
 //   （安装卡不会装它）。2026-10-20：**模式升级卡**（爆炸范围/急速射）引用
 //   weaponType:'howitzer' ⇒ 加入升级合法集（validateCardEffect 与 applyCardEffects
@@ -304,6 +315,11 @@ function validateCardEffect(ef, path) {
     case 'passive':
       if (!PASSIVE_KEYS.includes(ef.key)) errs.push(`${p}: key 非法 ${ef.key}`);
       if (ef.value !== undefined && (typeof ef.value !== 'number' || !Number.isFinite(ef.value))) errs.push(`${p}: value 应为有限数值`);
+      // 序 8 ④-4：requiresPassive 可选——声明本卡为「某被动键的升级卡」，抽取期必须已持有该被动
+      //（语义由 cardEligible 消费；口径同 ability 的 requiresAbility）。显式白名单校验防拼写错误。
+      if (ef.requiresPassive !== undefined && !PASSIVE_KEYS.includes(ef.requiresPassive)) {
+        errs.push(`${p}: requiresPassive 非法 ${ef.requiresPassive}（应为 ${PASSIVE_KEYS.join('/')} 之一）`);
+      }
       break;
     case 'drone':
       // kind 可缺省（旧数据兼容，运行时默认 striker）；提供时必须在白名单内
@@ -793,6 +809,17 @@ function cardEligible(card, owned) {
       //   （用户反馈「只生效一次入反应装甲显然不合理」同批次的死卡问题）。
       if (!ef.requiresAbility && ABILITY_KEYS_INNATE_LOCAL.indexOf(ef.key) < 0 && ef.key && abil.indexOf(ef.key) >= 0) return false;
     }
+    if (ef.type === 'passive') {
+      // 序 8 ④-4（2026-12-25）：雷达四键在总开关关闭时不进抽卡池（机制默认关闭 ⇒ 不得发死卡）。
+      if (RADAR_PASSIVE_KEYS.includes(ef.key)
+        && !(typeof RULES !== 'undefined' && RULES.radar && RULES.radar.enabled === true)) return false;
+      // requiresPassive：升级卡必须已持有基础被动（口径同 ability 的 requiresAbility——
+      // 调用方未传 owned.cardEffects 时视为未持有，保守拒绝）。
+      if (ef.requiresPassive) {
+        const held = Array.isArray(o.cardEffects) ? o.cardEffects : [];
+        if (!held.some(e => e && e.type === 'passive' && e.key === ef.requiresPassive)) return false;
+      }
+    }
     // #U20（2026-10-16）：**属性达限过滤**——modifier 卡的下一级会突破 RULES.parameterLimits 时判不合格。
     //   原实现缺失此层：装填/极速/散布等属性触顶后，对应升级卡仍进三选一，选中后无收益（用户实测）。
     //   判定口径与商店侧一致（复用 js/tank_economy.js 的 runShopLimitBlocked 同款比较逻辑），
@@ -1263,6 +1290,7 @@ if (typeof module !== 'undefined' && module.exports) {
     ABILITY_KEYS,
     DRONE_KINDS,
     PASSIVE_KEYS,
+    RADAR_PASSIVE_KEYS,
     ECONOMY_FIELDS,
     ARMOR_PARTS,
     ARMOR_FACES,

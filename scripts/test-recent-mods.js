@@ -179,7 +179,7 @@ section('③ 闪跃速度通道：激活加速、结束后过热回落');
 }
 
 // ---------------------------------------------------------------- ④ 烟雾弹副武器
-section('④ 战术烟幕发射器（副武器 smoke）');
+section('④ 烟幕：全车标配（G 键）+ 副武器槽旧键保留（序 8 ④-3）');
 {
   const W = require(path.join(__dirname, '..', 'js', 'tank_weapons.js'));
   const wdef = W.WEAPON_DEFAULTS;
@@ -189,7 +189,7 @@ section('④ 战术烟幕发射器（副武器 smoke）');
   }
   ok(wdef.secondary.smoke.cloudCount >= 2, 'cloudCount ≥ 2（形成烟墙而非单点）');
   ok(RULES.weaponTypes.secondary.indexOf('smoke') >= 0, 'RULES.weaponTypes.secondary 含 smoke');
-  ok(cards.WEAPON_SECONDARY_TYPES.indexOf('smoke') >= 0, '卡牌 WEAPON_SECONDARY_TYPES 含 smoke（否则任何烟幕卡判非法）');
+  ok(cards.WEAPON_SECONDARY_TYPES.indexOf('smoke') < 0, '卡牌 WEAPON_SECONDARY_TYPES 已不含 smoke（烟幕改标配、三张烟幕卡下架；负向）');
 
   const wsSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'tank_weapons.js'), 'utf8');
   ok(/case 'smoke'/.test(wsSrc), 'tank_weapons 有 smoke 开火分支');
@@ -197,24 +197,25 @@ section('④ 战术烟幕发射器（副武器 smoke）');
   ok(wsSrc.includes('RULES') && /RULES\.smoke|smokeCfg/.test(wsSrc),
      '单团半径/存续读 RULES.smoke（与发射几何分离）');
 
-  for (const id of ['weapon_secondary_smoke', 'weapon_secondary_smoke_upgrade']) {
-    const p = path.join(__dirname, '..', 'cards', id + '.json');
-    ok(fs.existsSync(p), 'cards/' + id + '.json 存在');
-    const verr = cards.validateCard(JSON.parse(fs.readFileSync(p, 'utf8')));
-    ok(Array.isArray(verr) && verr.length === 0, id + ' validateCard 无错误');
+  for (const id of ['weapon_secondary_smoke', 'weapon_secondary_smoke_rapid', 'weapon_secondary_smoke_upgrade']) {
+    ok(!fs.existsSync(path.join(__dirname, '..', 'cards', id + '.json')), 'cards/' + id + '.json 已下架（负向）');
   }
+  ok(typeof W.fireSmokeStandard === 'function' && typeof W.updateSmokeStandard === 'function',
+    'tank_weapons 提供标配烟幕入口 fireSmokeStandard / updateSmokeStandard');
+  ok(!!RULES.smokeStandard && RULES.smokeStandard.enabled === true, 'RULES.smokeStandard.enabled 默认 true（标配）');
 }
 
 // ---------------------------------------------------------------- ⑤ 残留死配置哨兵
 section('⑤ 死配置哨兵：所有新 RULES 块都至少有一个消费方');
 {
   const files = ['tank_rules.js', 'tank_entity.js', 'tank_move.js', 'tank_cover.js', 'tank_ai.js',
-                 'tank_abilities.js', 'tank_fire.js', 'tank_cards.js', 'tank_weapons.js'];
+                 'tank_abilities.js', 'tank_fire.js', 'tank_cards.js', 'tank_weapons.js', 'tank_radar.js'];
   const all = files.map(f => fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8')).join('\n');
   ok(all.includes('RULES.ramming'), 'RULES.ramming 有消费方');
   ok(all.includes('RULES.camouflage'), 'RULES.camouflage 有消费方');
   ok(all.includes('RULES.abilities.flash_dash') || /abilities\.flash_dash/.test(all), 'RULES.abilities.flash_dash 有消费方');
   ok(all.includes('RULES.smoke') || /smokeCfg/.test(all), 'RULES.smoke 有消费方（烟雾弹发射器）');
+  ok(all.includes('RULES.radar'), 'RULES.radar 有消费方（反炮兵雷达）');
 }
 
 console.log('\n' + '='.repeat(60));

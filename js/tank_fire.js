@@ -25,6 +25,17 @@ function _isHowitzerMode(t){
   return !!(t && t.weapons && t.weapons.secondary && t.weapons.secondary.type === 'howitzer')
     && t._howitzerOn !== false;
 }
+// 序 8 ④-4（2026-12-25）：反炮兵雷达记录击发——敌方 G 类（tankClass 'spg'）记为玩家侧方位来源；
+//   玩家/友军曲射（isHowitzerMode）计入炮位暴露累计。纯逻辑在 js/tank_radar.js，本处只做惰性解析
+//   （浏览器全局 / Node require），与 _isHowitzerMode 同款；未接线或总开关关闭时静默跳过（零回归）。
+function _radarRecord(shooter){
+  let fn = (typeof radarRecordShot === 'function') ? radarRecordShot : null;
+  if (!fn && typeof require !== 'undefined') {
+    try { fn = require('./tank_radar.js').radarRecordShot; } catch (e) { fn = null; }
+  }
+  if (typeof fn !== 'function') return;
+  try { fn(shooter); } catch (e) { /* 雷达异常不阻断开火 */ }
+}
 function _G(k, fb){ return (typeof globalThis!=='undefined'&&globalThis[k]!==undefined)?globalThis[k]:fb; }
 
 // §4.226 炮口锚点：取「炮口点」函数。页面不注入 gunTip 时用全局 muzzlePoint（无锚点原样返回
@@ -878,13 +889,16 @@ function fireTank(shooter, target, hitPref, ctx, salvo){
     } else {
       shooter._dbLastBlocked = null;
     }
+    if (db.fired) _radarRecord(shooter);
     return db.fired;
   }
   // #G（2026-09-21）：弹夹炮——弹夹内逐发 0.7s / 打空整组装填（reloadMult + 0.8×扩容步进）
   if(spec && spec.type === 'clip'){
     // 2026-10-22（第五批 B2-8）：salvo 透传——空格齐射在「爆发射击」卡下挂 _clipBurst 队列
     const clipRes = fireClipWeapon(shooter, target, hitPref, ctx, spec, salvo);
-    return !!(clipRes && clipRes.fired);
+    const clipFired = !!(clipRes && clipRes.fired);
+    if (clipFired) _radarRecord(shooter);
+    return clipFired;
   }
   const reloadMult=(spec&&typeof spec.reloadMult==='number')?spec.reloadMult:1;
   // 2026-10-23（用户裁定重写）：榴弹炮曲射模式 = **标准主炮（循环式火炮）的射击模式**——
@@ -902,6 +916,7 @@ function fireTank(shooter, target, hitPref, ctx, salvo){
     : ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now());
   const shell=firePrimaryShell(shooter, target, hitPref, ctx);
   if(!shell) return false;
+  _radarRecord(shooter);
   // 2026-10-22（第五批 B2-9，用户需求 6「标准主炮砰砰炮」）：
   //   通用单发分支发出首弹后，若武器规格带 `doubleTapEnabled`（卡牌授予）→ 挂追发队列，
   //   `updatePrimaryFollowup` 在 standardDoubleTapDelay(0.8s) 后补 1 发
@@ -1003,7 +1018,11 @@ function tryFireSecondary(ctx){
   if(!player||!player.weapons) return false;
   const w=player.weapons.secondary;
   if(!w || !w.type || w.type==='none') return false;
-  if(w.type==='turret') return false;   // 自瞄副炮塔不响应击发（自主运作，设计例外）
+  // 序 8 ④-1：自动塔（rws / agl / sam 与旧键 turret）不响应击发——自主运作，设计例外
+  // 惰性取值：浏览器用全局（tank_weapons.js 先于本模块加载，时序安全），Node 用 require 兜底
+  let _isAuto=_G('isSecondaryAutoType',null);
+  if(!_isAuto && typeof require!=='undefined'){ try{ _isAuto=require('./tank_weapons.js').isSecondaryAutoType; }catch(e){ _isAuto=null; } }
+  if(w.type==='turret' || (_isAuto && _isAuto(w.type))) return false;
   // #W-I（2026-10-20）：榴弹炮是**模式载体**——它的射击走主炮（左键/空格），副武器槽本身不发射。
   // #X5（2026-10-20 用户裁定「F = 曲射/直射切换」）：该槽的 F 因此是**模式开关**而非击发
   //   ⇒ 本函数转发 toggleHowitzer（返回切换后的模式布尔值），不发射任何弹。

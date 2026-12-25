@@ -5,8 +5,9 @@
 //   注意该卡牌选择器考虑通用化，完成后考虑接入 battle 开发者面板的卡牌选择器」。
 //
 // 本测试锁四件事：
-//   ① **分类完备性**：211 张卡 → 主武器 23 / 副武器 33 / 技能 23（主动 15 + 被动 8）/ 常规升级 132，
-//      四类之和 == 卡池总数（不漏不重）。数字来自 2026-11-01 实测，内容变动时应同步更新。
+//   ① **分类完备性**：212 张卡 → 主武器 23 / 副武器 30 / 技能 27（主动 15 + 被动 12）/ 常规升级 132，
+//      四类之和 == 卡池总数（不漏不重）。数字来自 2026-12-25 实测（序 8 ④-3 下架三张烟幕卡，
+//      副武器 33 → 30；④-4 新增四张反炮兵雷达被动卡，被动 8 → 12），内容变动时应同步更新。
 //   ② **技能组分主动/被动**（用户明确要求）：optgroup 存在且两类都有内容。
 //   ③ **多下拉结构**：mock DOM 下挂载后，select 数量 == 分组数量（不是「一个下拉装全部」）。
 //   ④ **通用性**：卡池既可以是数组（battle devPanel 形态）也可以是 {id→spec} 映射转换后的数组；
@@ -45,8 +46,8 @@ const P = require('../js/tank_card_picker.js');
      `四类之和 == 卡池总数（${sum} / ${allCards.length}）`);
   ok(groups.length === 4, `恰好 4 个有效分组（实际 ${groups.length}：${groups.map(g => g.label).join(' / ')}）`);
   ok(byKey.primary === 23, `主武器与升级 = 23（实际 ${byKey.primary}）`);
-  ok(byKey.secondary === 33, `副武器与升级 = 33（实际 ${byKey.secondary}）`);
-  ok(byKey.ability === 23, `技能与升级 = 23（实际 ${byKey.ability}）`);
+  ok(byKey.secondary === 30, `副武器与升级 = 30（实际 ${byKey.secondary}）`);
+  ok(byKey.ability === 27, `技能与升级 = 27（实际 ${byKey.ability}）`);
   ok(byKey.upgrade === 132, `常规升级 = 132（实际 ${byKey.upgrade}）`);
   // 负向：不得漏进 'other'
   ok(byKey.other === undefined, '负向：没有卡落进「其它」桶（分类覆盖完整）');
@@ -62,7 +63,7 @@ const P = require('../js/tank_card_picker.js');
   const act = ab.subgroups.find(s => s.key === 'ability_active');
   const pas = ab.subgroups.find(s => s.key === 'ability_passive');
   ok(act && act.cards.length === 15, `主动技能 = 15（实际 ${act ? act.cards.length : '?'}）`);
-  ok(pas && pas.cards.length === 8, `被动机制 = 8（实际 ${pas ? pas.cards.length : '?'}）`);
+  ok(pas && pas.cards.length === 12, `被动机制 = 12（实际 ${pas ? pas.cards.length : '?'}）`);
   ok(act.cards.length + pas.cards.length === ab.cards.length,
      '负向：主动 + 被动 == 技能组总数（无卡被漏掉）');
   // 语义校验：被动子组里的卡必须真的是 passive 效果

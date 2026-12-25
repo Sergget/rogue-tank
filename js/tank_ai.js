@@ -780,6 +780,16 @@ function _maneuverShouldHold(rng, cfg){
 
 // 状态机主决策 —— 敌人（含 Boss/召唤物）。输出格式完全向后兼容：
 //   { turn: number, move: number, turretDesired: number, fire: boolean }
+// 序 8 ④-4（2026-12-25 §4.230）：反炮兵雷达「炮位暴露」判据的惰性解析
+//   （浏览器全局 / Node require；未接线或总开关关闭时恒 false ⇒ 零回归）。
+function _radarBatteryExposed(t){
+  if(typeof radarBatteryExposed === 'function') return !!radarBatteryExposed(t);
+  if(typeof require !== 'undefined'){
+    try { return !!require('./tank_radar.js').radarBatteryExposed(t); } catch(e){ /* 无雷达模块 */ }
+  }
+  return false;
+}
+
 function aiDecideEnemy(t, ctx){
   _aiInit(t);
 
@@ -974,6 +984,13 @@ function aiDecideEnemy(t, ctx){
       try { _enemyCamoMul = Math.max(0.3, Math.min(1, _f(t))); } catch (e) { _enemyCamoMul = 1; }
     }
   }
+  // 序 8 ④-4（2026-12-25 §4.230）：目标 p 处于「炮位暴露」窗口时，接战判定**忽略隐蔽**
+  //   （_camoMul 归 1）并把炮位写入本车警觉记忆；视线遮断在下方 los 处一并解除。
+  const _radarExposed = _radarBatteryExposed(p);
+  if(_radarExposed){
+    _camoMul = 1; _enemyCamoMul = 1;
+    t.lastKnownPlayerPos = { x: p.x, y: p.y };
+  }
   const enterDCamo = enterD * _camoMul * _enemyCamoMul;
   if(t.aiEngaged === undefined) t.aiEngaged = false;
 
@@ -981,7 +998,8 @@ function aiDecideEnemy(t, ctx){
   // #AB18（2026-10-29 路线 ②）：目标「主动隐蔽」（静止+未开火）时降档到车体口径——
   //   灌木 1.2m 挡得住蹲住的车；动了/开火了炮塔露头，回到缺省炮塔口径。
   const _obsTz = _hullDownTargetZ(p);
-  const los = ctx.hasLoS ? ctx.hasLoS(t.x, t.y, p.x, p.y, undefined, _losOptsFor(p, _obsTz)) : true;
+  let los = ctx.hasLoS ? ctx.hasLoS(t.x, t.y, p.x, p.y, undefined, _losOptsFor(p, _obsTz)) : true;
+  if(_radarExposed) los = true;   // 序 8 ④-4：炮位暴露期间烟幕/全高掩体不挡敌方视线
   // #E8：全高掩体（建筑/岩石/树，tier.vision===true）遮挡视线时，敌人不再「进入范围就行动」。
   // 受击/友邻告警（alertEntity 置 aiEngaged + lastKnownPlayerPos）不受此门控限制。
   const needLoS = cfg.engageRequiresLoS !== false;
@@ -1073,7 +1091,9 @@ function aiDecideEnemy(t, ctx){
   // ⚠ 仅在滞回带内（dist<=exitD）清除：远处可见时若立即清记忆，下一帧
   //   `dist>exitD && !lastKnownPlayerPos` 会判定脱战 ⇒ 被击/闻声警觉的敌人
   //   原地呆滞（alertLevel=3 却 aiEngaged=false、move=0）。见 §4.139 修复。
-  if(los && t.lastKnownPlayerPos && dist <= exitD) t.lastKnownPlayerPos = null;
+  // 序 8 ④-4：炮位暴露期间不清记忆——暴露把炮位写进警觉记忆（见上方），窗口内保留，
+  //   暴露解除后敌方仍朝记忆点搜索推进（「暴露过就记得炮位」）。
+  if(los && t.lastKnownPlayerPos && dist <= exitD && !_radarExposed) t.lastKnownPlayerPos = null;
 
   // 距离达标但无视线 → search 态推进：优先朝警觉记忆点（来弹方向）推进，
   // 无记忆时沿用 searchOscillationSpeed 等参数扫视前进

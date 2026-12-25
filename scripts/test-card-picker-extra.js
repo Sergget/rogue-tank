@@ -104,7 +104,7 @@ console.log('\n--- ① 副武器 F 按钮反馈 ---');
   let res = HUDPANEL.renderSecondaryButton({
     weapons: { secondary: { type: 'missile', stats: {} } }, secondaryReloadT: 0, _missileActivated: false,
   }, {});
-  ok(/按 F 激活索敌/.test(res.title), '导弹未激活 ⇒ title 说明如何激活');
+  ok(/按 右键 \/ F 激活索敌/.test(res.title), '导弹未激活 ⇒ title 说明如何激活（右键 / F，序 8 ④-2）');
 
   res = HUDPANEL.renderSecondaryButton({
     weapons: { secondary: { type: 'missile', stats: {} } }, secondaryReloadT: 0,

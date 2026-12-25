@@ -209,14 +209,14 @@ function realErrorsOf(errs) {
     check('弹种槽 = 3 个且底部 HUD 存在（battle 同款结构）',
       ammoBarGone.hasSlots === 3 && ammoBarGone.hasBottomHud, JSON.stringify(ammoBarGone));
 
-    // #C5a：G/V 键语义与正式游戏统一——G=战术炮击（logOverlay 出现炮击日志，callStrike 链路通）
-    await page.keyboard.press('g');
+    // #C5a：bench 战术炮击测试入口（logOverlay 出现炮击日志，callStrike 链路通）；序 8 ④-3 起 G 归标配烟幕，入口让到 H
+    await page.keyboard.press('h');
     await page.waitForTimeout(250);
     const gLog = await page.evaluate(() => {
       const el = document.getElementById('logOverlay');
       return el ? el.textContent : '';
     });
-    check('bench G 键 = 战术炮击（与正式游戏同语义，callStrike 链路）',
+    check('bench H 键 = 战术炮击（与正式游戏同语义，callStrike 链路）',
       gLog.includes('炮击支援已呼叫') || gLog.includes('炮击落弹命中'),
       gLog.slice(-120));
 

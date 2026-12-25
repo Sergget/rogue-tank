@@ -1,0 +1,10 @@
+{
+  "id": "cb_radar_window",
+  "name": "测向窗口延长",
+  "rarity": "rare",
+  "desc": "被动（需「反炮兵雷达」）：来袭方位的显示窗口 +3s。",
+  "effects": [
+    { "type": "passive", "key": "cb_radar_window", "value": 3, "requiresPassive": "cb_radar" }
+  ],
+  "maxStacks": 2
+}

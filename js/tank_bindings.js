@@ -33,7 +33,11 @@
     fire: ' ',
     ammoNext: 'e', ammoPrev: 'q',
     skill1: '1', skill2: '2', skill3: '3',
-    fireSecondary: 'f',   // #C4e（2026-09-17）：F=直接击发副武器（按住连发），不再切换主/副（旧 switchWeapon 反转）
+    // 序 8 ④-2（2026-12-25 §4.228，用户 2026-10-29 裁定）：副武器主交互 = **鼠标右键 + F 双键值**，
+    //   两者触发**同一动作**（不再是「F 按住连发」）。键值可以是数组（单键动作仍是字符串）；
+    //   'mouse2' = 鼠标右键（mousedown 的 e.button === 2），由页面鼠标监听调用同一处理函数
+    //   （输入控制器只收键盘事件）。旧 `fireSecondary` 键位随之退役——F 不再有独立语义。
+    secondaryInteract: ['f', 'mouse2'],
     // #H3（2026-09-21 用户裁定）：超装填移除 V 专属键——只经技能池 1/2/3 触发（skillHotkey
     // DISPATCH overdrive）；abilityOverdrive 键位/ACTION_INFO/ACTION_ORDER 同步删除。
     // #U42（2026-10-19 用户裁定）：炮击 G / 护盾 H 专属键同样退役（同 #H3 先例）——
@@ -51,9 +55,12 @@
     commandFollow: 'z', commandMove: 'x', commandFocus: 'c',
     // 2026-10-27 用户需求：弹夹炮在未打空时主动整夹重装（R）。
     reloadClip: 'r',
-    // #U42（2026-10-19）：bench 测试专用 G 键（战术炮击测试入口，无卡自动补卡；仅测试台注册，
-    //   正式游戏不注册该动作——KEY_BINDINGS 保留键值以便 bench createInputController 路由）。
-    benchTestStrike: 'g'
+    // 序 8 ④-3（2026-12-25 §4.229，用户裁定）：全车标配烟幕 = G 键（不占副武器槽）。
+    smoke: 'g',
+    // #U42（2026-10-19）：bench 测试专用战术炮击入口（无卡自动补卡；仅测试台注册，正式游戏不注册
+    //   该动作——KEY_BINDINGS 保留键值以便 bench createInputController 路由）。原为 G；④-3 起 G 归
+    //   标配烟幕，测试入口让到 H。
+    benchTestStrike: 'h'
   };
 
   // 动作说明（键位说明面板 / ESC 暂停面板共用渲染源）。
@@ -63,7 +70,8 @@
     fire: { keys: '空格 / 鼠标左键', desc: '主炮开火（空格=双管齐射）' },
     ammoCycle: { keys: 'E / Q', desc: '环形切换弹种（下一个 / 上一个）' },
     skillPool: { keys: '1 / 2 / 3', desc: '主动技能池（对应已装备技能 1~3）' },
-    fireSecondary: { keys: 'F（按住）', desc: '副武器击发（按住连发；主炮=左键/空格）' },
+    secondaryInteract: { keys: '鼠标右键 / F', desc: '副武器：自动塔切攻/防模式；手动型点按发射 1 次' },
+    smoke: { keys: 'G', desc: '烟幕（全车标配，朝炮塔前方投射；不占副武器槽）' },
     // #U42（2026-10-19）：abilityStrike（G）/ abilityShield（H）说明行删除——技能统一走技能池
     //   （同 #H3 删 abilityOverdrive 行先例）。#H3 后曾有「仅 G/H 仍为专属字母键」的过渡口径，已终结。
     supportRepair: { keys: '4', desc: '修理箱' },
@@ -83,7 +91,7 @@
 
   // 说明行规范顺序（describeBindings 按此输出）。
   var ACTION_ORDER = ['move', 'altMove', 'fire', 'ammoCycle', 'skillPool',
-    'fireSecondary',
+    'secondaryInteract', 'smoke',
     'supportRepair', 'supportMedkit', 'supportExtinguish',
     'commandFollow', 'commandMove', 'commandFocus', 'reloadClip',
     'panelStatus', 'panelCards', 'panelDev', 'pauseToggle'];
@@ -95,6 +103,9 @@
       return { action: n, keys: ACTION_INFO[n].keys, desc: ACTION_INFO[n].desc };
     });
   }
+
+  // 动作 → 规范化键值数组（单键动作包成单元素数组；未登记动作 ⇒ [undefined]，isDown 恒 false）。
+  function keysOf(v) { return Array.isArray(v) ? v : [v]; }
 
   // ---- 2) 输入控制器 --------------------------------------------------------
   // opts:
@@ -123,7 +134,7 @@
     var edgeByKey = {};
     for (var name in B) {
       if (name.indexOf('alt') === 0 && !allowAltMove) continue;
-      if (edgeActions[name]) edgeByKey[B[name]] = name;
+      if (edgeActions[name]) keysOf(B[name]).forEach(function (k) { edgeByKey[k] = name; });
     }
 
     function onKeyDown(e) {
@@ -147,8 +158,9 @@
     }
 
     function isDown(actionName) {
-      var k = B[actionName];
-      return k !== undefined && !!keys[k];
+      var ks = keysOf(B[actionName]);
+      for (var i = 0; i < ks.length; i++) { if (keys[ks[i]]) return true; }
+      return false;
     }
     function driveArgs() {
       var turn = 0, move = 0;
@@ -212,6 +224,7 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       KEY_BINDINGS: KEY_BINDINGS,
+      keysOf: keysOf,
       ACTION_INFO: ACTION_INFO,
       ACTION_ORDER: ACTION_ORDER,
       describeBindings: describeBindings,

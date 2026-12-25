@@ -304,6 +304,38 @@ const RULES = {
     maxClouds: 8               // 场上同时存在的烟雾云上限（防滥用）
   },
 
+  // 序 8 ④-3（2026-12-25 §4.229，用户 2026-10-29 裁定）：全车标配烟幕的**关停开关**。
+  //   发射几何沿用 WEAPON_DEFAULTS.secondary.smoke、单团半径/存续沿用 RULES.smoke（各自唯一口径），
+  //   本块只放开关：true = G 键可用（标配），false = G 键无效、与改动前一致。
+  //   消费方：js/tank_weapons.js fireSmokeStandard。
+  smokeStandard: {
+    enabled: true
+  },
+
+  // ======================= 反炮兵雷达（序 8 ④-4，2026-12-25 §4.230） =======================
+  // 两侧机制（设计定稿见 docs/specs/combat/weapon-binding.md「反炮兵雷达」）：
+  //   · 玩家侧（被动卡「反炮兵雷达」）：敌方 G 类自行火炮（运行时 tankClass === 'spg'）开火后，
+  //     在窗口内显示来袭方位——屏幕边缘扇面 + 小地图扇区，**只给方向不给坐标**。
+  //   · 敌方侧（G 类固有）：玩家/友军曲射（isHowitzerMode）射击在滚窗内累计达 detectSeconds
+  //     ⇒ 炮位对敌暴露 cbxExposureSeconds；持续射击顺延刷新，停火走完窗口解除。
+  //     暴露期间敌方 AI 对该单位的接战判定忽略隐蔽与视线遮断（烟幕/全高掩体不挡）。
+  // 消费方：js/tank_radar.js（纯逻辑）、js/tank_fire.js（记录击发）、js/tank_ai.js（暴露判定）、
+  //   js/tank_cards.js（总开关关闭时四张雷达卡不进抽卡池）。
+  // 数值全部为占位值 [PLACEHOLDER]，待标定；enabled 默认 false（机制已落地、默认不生效）。
+  radar: {
+    enabled: false,            // 总开关：false = 与改动前逐位一致
+    detectSeconds: 2,          // 滚窗内累计射击时长阈值（秒）——达到即暴露
+    windowSeconds: 6,          // 累计滚窗（秒）：停火走完窗口即清零
+    shotWeightSeconds: 1,      // 每次曲射击发计入的时长（秒）
+    cbxExposureSeconds: 8,     // 炮位暴露时长（秒）；持续曲射每次击发顺延刷新
+    player: {
+      windowSeconds: 6,        // 玩家侧方位提示窗口（秒）
+      sectorDeg: 30,           // 方位扇区半角（度）
+      sectorMinDeg: 10,        // 扇区收窄下限（度）
+      maxSources: 1            // 同时显示的炮位数
+    }
+  },
+
   // ======================= 战术卡牌能力（P-17 战术卡牌能力与主动装备拓展） =======================
   // 主动装置/无人机运行时参数（数据契约，schema 先行）：消费方为后续里程碑的
   // strike（炮击）/ shield（护盾）/ drone（无人机）运行时模块；key 白名单与
@@ -2266,7 +2298,9 @@ const RULES = {
   weaponTypes: {
     // #G（2026-09-21）：新增 clip（弹夹炮）——弹夹内 0.7s 固定发际间隔 / 弹夹间 ×3.0 起步整组装填
     primary: ['standard', 'autocannon', 'double_barrel', 'railgun', 'clip'],
-    secondary: ['none', 'mortar', 'missile', 'missile_wire', 'rocket', 'mine_layer', 'turret', 'howitzer', 'smoke']
+    secondary: ['none', 'mortar', 'missile', 'missile_wire', 'rocket', 'mine_layer', 'turret', 'howitzer', 'smoke',
+      // 序 8 ④-1（2026-12-25 §4.227）：型别池 6 型里的三型自动塔
+      'rws', 'agl', 'sam']
   },
 
   // ======================= 2026-10-22（第五批）武器机制常数（唯一口径） =======================
@@ -2280,7 +2314,17 @@ const RULES = {
     clipBurstCycleSeconds: 0.5,
     // 用户裁定：「砰砰炮（主炮射击后 0.8s 再射出 1 发 0.6 倍当前伤害的炮弹）」。
     standardDoubleTapDelay: 0.8,
-    standardDoubleTapDmgMul: 0.6
+    standardDoubleTapDmgMul: 0.6,
+    // 序 8 ④-1（2026-12-25 §4.227）：自动塔攻/防模式（仅自动塔享有；设计口径 specs/combat/weapon-binding.md）。
+    //   攻 = 车体前向扇区、射程远；防 = 车尾 180°、射程稍近。扇区以车体朝向为基准，
+    //   射程 = 该型 range × rangeMult。消费方 js/tank_weapons.js 的 _autoEngage / toggleSecondaryMode。
+    //   enabled=false（缺省）⇒ 关闭：自动塔全向索敌、射程 = range，F 不切模式（与改动前逐位一致）。
+    //   数值 [PLACEHOLDER]（设计页未定，待标定）——按项目纪律「默认值 ≠ 标定值」保持关闭。
+    secondaryModes: {
+      enabled: false,
+      attack:  { sectorDeg: 120, rangeMult: 1.0, rear: false },
+      defense: { sectorDeg: 180, rangeMult: 0.85, rear: true }
+    }
   },
 
   // ======================= 2026-10-22（第五批）速射机炮成长边界（唯一口径） =======================
