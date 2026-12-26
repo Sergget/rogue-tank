@@ -57,6 +57,8 @@ function isRadarBattery(t) {
       if (w && typeof w.isHowitzerMode === 'function') return !!w.isHowitzerMode(t);
     } catch (e) { /* 纯逻辑测试环境 */ }
   }
+  // 序 8 ⑤：主武器类型 howitzer（自行火炮）恒为曲射
+  if (t.weapons && t.weapons.primary && t.weapons.primary.type === 'howitzer') return true;
   return !!(t.weapons && t.weapons.secondary && t.weapons.secondary.type === 'howitzer')
     && t._howitzerOn !== false;
 }

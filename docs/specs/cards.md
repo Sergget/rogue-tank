@@ -29,7 +29,7 @@
 | **模块暴击**（`fireControlCrit` / `loaderAmmoCrit`，上限 0.25） | [被动卡与模块暴击 · 模块暴击修饰器](./cards/passive-crit.md#模块暴击修饰器)（§7） | §10「三通道全空缺」的补齐记录 |
 | **三板块设计**（基础数值 / 机制 / 技能） | [三板块设计定稿](./cards/design-blocks.md)（§8、§8.1、§8.2、§8.4、§8.5） | — |
 | **武器 effect（安装/升级卡）与 `statOverrides`** | [机制卡与武器 effect](./cards/weapon-cards.md)（§8.3） | §3 第 7 条的入口概述 |
-| **Boss 随机武备**（`pickBossArmament`） | [机制卡与武器 effect · Boss 随机武备](./cards/weapon-cards.md#boss-随机武备)（§8.3 末） | [Boss 规范 · 行为](./boss/behavior.md#boss-随机武备)（运行时一侧） |
+| **Boss 随机武备**（`pickBossPrimaryType` + `pickBossArmament`） | [机制卡与武器 effect · Boss 随机武备](./cards/weapon-cards.md#boss-随机武备)（§8.3 末） | [Boss 规范 · 行为](./boss/behavior.md#boss-随机武备)（运行时一侧） |
 | **装备优先抽卡 / 各类保底 / Boss 轮加权** | [抽卡规则与保底](./cards/draw-rules.md)（§9，**唯一口径**） | — |
 | **升级覆盖面**（`MODIFIER_STATS` / `UPGRADE_DEFS` / `RUN_SHOP_DEFS`） | [升级覆盖面](./cards/upgrade-coverage.md)（§10） | — |
 | **局内卡牌查看器**（`C` 键） | [局内卡牌查看器](./cards/card-viewer.md)（§11） | — |

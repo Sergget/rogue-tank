@@ -123,9 +123,13 @@ function rollbackCardTx(tank, receipt){
   return removed;
 }
 
-// Clear every card-borne effect from a tank. #A24 扩展：除 card:* modifiers 与 cardEffects 外，
-// 还尽力回退卡牌造成的 weapons / ammo / drones 副作用（Bench「Clear all」= 完整取消）。
-// 返回值保持既有契约 { removedMods, removedEffects }（test-panels.js 断言依赖）。
+/**
+ * 清空坦克身上全部卡牌效果：card:* 修饰器、cardEffects、施加日志 / 计数、卡牌部署的无人机，
+ * 并回退卡牌造成的 weapons / ammo 副作用（#A24；Bench「清除全部」与开发者面板「清除全部 / −1 回滚」共用）。
+ * 武器还原目标 = 车型基线快照 `tank._baseWeapons`（§4.232；无快照时退回 standard / none），派生缓存一并失效。
+ * @param {any} tank 目标坦克实体；无坦克时安全返回全 0
+ * @returns {{removedMods:number, removedEffects:number}} 移除的 card:* 修饰器条数与 cardEffects 条数（既有契约）
+ */
 function clearCardsFromTank(tank){
   var removed = 0;
   var removedEffects = 0;
@@ -139,15 +143,32 @@ function clearCardsFromTank(tank){
       }
     }
     removedEffects = Array.isArray(tank.cardEffects) ? tank.cardEffects.length : 0;
-    // #A24：卡牌武器安装/升级 → 还原为初始 weapons（standard/none），弹种链 → 清空解锁标记
+    // #A24：卡牌武器安装/升级 → 还原为初始 weapons，弹种链 → 清空解锁标记。
+    // 序 8 ⑤（2026-12-26 §4.232）：车型 JSON 带 weapons 后「初始 weapons」= 摄入时的基线快照
+    //   `tank._baseWeapons`（applyTankConfig 写入），不再是写死的 standard/none —— 否则开发者面板
+    //   「清除全部 / −1 回滚」会把 2S19 / BMP-2 这类车型的固化主/副武器抹掉。无快照的旧实体 / 测试桩
+    //   退回 standard/none。
     if (tank.weapons && removedEffects > 0){
-      var w = tank.weapons;
-      var pType = (w.primary && w.primary.type) || 'standard';
-      var sType = (w.secondary && w.secondary.type) || 'none';
-      if (pType !== 'standard' || sType !== 'none'){
-        w.primary = { type: 'standard', stats: {} };
-        w.secondary = { type: 'none', stats: {} };
+      const baseW = tank._baseWeapons;
+      if (baseW && baseW.primary && baseW.secondary){
+        tank.weapons = JSON.parse(JSON.stringify(baseW));
+      } else {
+        var w = tank.weapons;
+        var pType = (w.primary && w.primary.type) || 'standard';
+        var sType = (w.secondary && w.secondary.type) || 'none';
+        if (pType !== 'standard' || sType !== 'none'){
+          w.primary = { type: 'standard', stats: {} };
+          w.secondary = { type: 'none', stats: {} };
+        }
       }
+      // 派生缓存随武器还原一并失效（与 applyCardEffects 换装分支同口径）
+      tank._dbState = null;
+      tank._clipState = null;
+      if (typeof tank.secondaryReloadT === 'number') tank.secondaryReloadT = 0;
+      tank._missileLock = null;
+      tank._missileActivated = false;
+      tank._missileHintT = 0;
+      tank._missileHintShown = false;
     }
     // #G（2026-09-21）：弹种升级卡是**原地替换** loadout 槽位（ap→apcr，tank_cards.js ammo 分支），
     // 旧实现只还原 unlockedAmmo 且仅当 length>2 ⇒ 单分支升级（['apcr','he']，长度不变）会残留

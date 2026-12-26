@@ -263,7 +263,16 @@ function driveTank(t, dt, input){
   if (!_ish && typeof require !== 'undefined') {
     try { _ish = require('./tank_weapons.js').isHowitzerMode; } catch (e) { _ish = null; }
   }
-  const _howOn = _ish ? _ish(t) : !!(t && t.weapons && t.weapons.secondary && t.weapons.secondary.type === 'howitzer');
+  // 序 8 ⑤（2026-12-26 §4.231，用户裁定）：自行火炮（主武器 howitzer）的限速 = 主武器模式与**切换中**都限速，
+  //   切到副武器模式后才满速；槽位模式载体仍按 isHowitzerMode（曲射才限速）。
+  let _spgLim = (typeof spgSpeedLimited === 'function') ? spgSpeedLimited : null;
+  if (!_spgLim && typeof require !== 'undefined') {
+    try { _spgLim = require('./tank_weapons.js').spgSpeedLimited; } catch (e) { _spgLim = null; }
+  }
+  const _isSpg = !!(t && t.weapons && t.weapons.primary && t.weapons.primary.type === 'howitzer');
+  const _howOn = _isSpg
+    ? (_spgLim ? _spgLim(t) : !(t._spgMode === 'secondary' && !(t._spgSwitchT > 0)))
+    : (_ish ? _ish(t) : !!(t && t.weapons && t.weapons.secondary && t.weapons.secondary.type === 'howitzer'));
   let _hsDef = (typeof WEAPON_DEFAULTS !== 'undefined') ? WEAPON_DEFAULTS : null;
   if (!_hsDef && typeof require !== 'undefined') {
     try { _hsDef = require('./tank_weapons.js').WEAPON_DEFAULTS; } catch (e) { _hsDef = null; }

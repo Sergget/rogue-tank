@@ -1,11 +1,13 @@
 # 机制卡与武器 effect
 
 > **摘要**：原 §8.3——主/副武器安装卡与升级卡、`statOverrides` 三态、Boss 随机武备。
-> **适用版本**：现行（2026-10-22）
+> **适用版本**：现行（2026-12-26；主武器安装卡下架 §4.232、其余 15 台新车落盘 §4.233）
 > **源自**：`docs/specs/cards.md` §8、§8.3（2026-10-21 拆分；原 §8.3 为 35 行，独立成页）
 > **相关**：[三板块设计定稿](./design-blocks.md) · [七类效果类型 · weapon](./effect-types.md#weapon) · [战斗规范 · 武器与装填](../combat/weapons-reload.md)
 
 > **本页是 §8 的第二半**：§8 拆为「[设计裁定 + 基础数值 + 技能卡](./design-blocks.md)」与本页「机制卡与武器 effect」。两页 `源自` 均写 §8。
+>
+> **主武器安装卡下架（2026-12-26，§4.232）**：用户 2026-10-29 裁定「主武器与底盘固化」——主武器随底盘固定、局内不再换装 ⇒ 四张主武器安装卡（`weapon_primary_autocannon` / `_clip` / `_double_barrel` / `_railgun`）JSON 删除，卡池 212 → 208。三道防回潮闸门：`validateCardEffect` 对 `slot=primary && action=install` 报错、`cardEligible` 恒返回 false、`applyCardEffects` 入口跳过该效果（不写 `cardEffects`、不计入已施加）。主武器**升级卡保留**（`action=upgrade`，仅对已装同型生效）；`clip` / `railgun` 的 6 张升级卡已随 Object_490 / PL-01 落盘（§4.233）变为可获取（`scripts/test-weapon-upgrade-balance.js` 报「主武器 dormant 0 张」）。旧存档里持有已删卡：读档重放时「卡表里已无此卡」静默跳过（`replayRestoredRunCardsIfPending`），车辆保持自身固化主武器。Boss 随机武备不受影响（主武器改走直接选型，见本页「Boss 随机武备」）。
 >
 > 各段机制细则的原归口（原 §8.3 内的跨节引用）：弹夹炮 → `combat.md` §9.1；电磁轨道炮 → `combat.md` §9.3；APS → `combat.md` §9.4。
 
@@ -13,10 +15,10 @@
 
 （2026-09-20 #E13 用户裁定重做；`WEAPON_DEFAULTS.double_barrel`：`reloadMult ×1.0/管`、`count 2`、`switchSeconds 0.5`、`barrelOffset` **1.85**、`altReload false`）
 
-- **epic 安装卡**：primary → `double_barrel`（`cards/weapon_primary_double_barrel`）——炮盾并排 2 炮管渲染（`tank_battledraw.js`，两根炮管**各自**绘制护套/制退器/抽烟器；偏移与弹道横向偏移同源）；装填时间为**单管**时间，两管**顺序流水线**装填（一个装填时间只装好一根 → 「+5s 第 1 管可单发 / +10s 第 2 管可齐射」）；单击（鼠标）发射 1 根已装填管，空格齐射（仅两管都就绪）；**默认两管装填进度互相干涉**（任一击发 → 两管进度归零）；HUD 显示两根炮管各自的独立进度弧；开火火光 ×1.7 + 音效增益 ×1.6；
+- **epic 安装卡**（**已下架 2026-12-26，§4.232**）：primary → `double_barrel`（`cards/weapon_primary_double_barrel`）——炮盾并排 2 炮管渲染（`tank_battledraw.js`，两根炮管**各自**绘制护套/制退器/抽烟器；偏移与弹道横向偏移同源）；装填时间为**单管**时间，两管**顺序流水线**装填（一个装填时间只装好一根 → 「+5s 第 1 管可单发 / +10s 第 2 管可齐射」）；单击（鼠标）发射 1 根已装填管，空格齐射（仅两管都就绪）；**默认两管装填进度互相干涉**（任一击发 → 两管进度归零）；HUD 显示两根炮管各自的独立进度弧；开火火光 ×1.7 + 音效增益 ×1.6；
 - **rare「同步击发」**：`switchSeconds` 0.5→0.1（`cards/weapon_primary_sync_fire`）；
 - **mythic「交替装填系统」**（2026-09-19 #D3 重定义；**2026-09-20 #E13 升为神话档并解除进度干涉**）：`altReload:true` —— 击发一管**不影响**另一根炮管已累计的装填进度（「+6s 发射时另一管仍是 +1s 进度」）+ 换管间隔 `switchSeconds` 0.5→0.05 + 单管装填 `reloadMult` ×1.0→×0.9（`cards/weapon_primary_alt_reload`）；
-- **autocannon 线**（2026-09-15 W6 用户裁定重做）：epic 安装卡 `weapon_primary_autocannon`——伤害=标准 1/5（`damageMult 0.2`）、穿深=标准 85%（`penMult 0.85`，弹种系数机制不变）、射击间隔=装填时间×0.25（`reloadMult 0.25`）；热量机制：每发 `+heatPerShot 10%`、每秒冷却 `coolPerSec 15%`、≥`heatMax 100%` 过热并锁定 `overheatLock 2s`（`updatePrimaryHeat` 逐帧驱动冷却，`fireTank` 门控过热期开火；旧 burst 连发路径整体删除）；外观：炮管更细（`barrelWidthMult 0.6`）略短（`barrelLenMult 0.8`）、不绘护套/制退器/抽烟器、炮口特效与弹体随 `fxScale 0.55` 缩小（`tank_battledraw.js` 消费）；玩家装填环改热量表（绿 <50% / 黄 50–<100% / 红 ≥100%，锁定红色闪烁）；
+- **autocannon 线**（2026-09-15 W6 用户裁定重做）：epic 安装卡 `weapon_primary_autocannon`（**已下架 2026-12-26，§4.232**）——伤害=标准 1/5（`damageMult 0.2`）、穿深=标准 85%（`penMult 0.85`，弹种系数机制不变）、射击间隔=装填时间×0.25（`reloadMult 0.25`）；热量机制：每发 `+heatPerShot 10%`、每秒冷却 `coolPerSec 15%`、≥`heatMax 100%` 过热并锁定 `overheatLock 2s`（`updatePrimaryHeat` 逐帧驱动冷却，`fireTank` 门控过热期开火；旧 burst 连发路径整体删除）；外观：炮管更细（`barrelWidthMult 0.6`）略短（`barrelLenMult 0.8`）、不绘护套/制退器/抽烟器、炮口特效与弹体随 `fxScale 0.55` 缩小（`tank_battledraw.js` 消费）；玩家装填环改热量表（绿 <50% / 黄 50–<100% / 红 ≥100%，锁定红色闪烁）；
 - **rare「机炮散热强化」**：`coolPerSec` 15→22（`cards/weapon_primary_burst_tune` 改语义，id 不变保卡池计数）；
 - **主武器运行时**：`fireTank` 消费倍率；双管走 `fireDoubleBarrel`/`updatePrimaryBarrels` 状态机——**`_dbState{count, ready[], loadT[], loader, altReload}`** 顺序流水线装填 + 干涉开关，旧 `reloadT[]` 独立并行装填语义已废弃；autocannon 改逐发短间隔 + 热量机制 `updatePrimaryHeat`，burst 连发已删除。细则归口 [战斗规范 · 武器与装填](../combat/weapons-reload.md)。
 
@@ -46,7 +48,7 @@
 
 | 分支 | 语义 |
 |---|---|
-| `install`（epic 安装卡） | `primary` 换装写入 `weapons.primary.type` + 合并 overrides 并清 `_spec`/`_dbState`；`secondary` **仅空槽**写入（默认值+overrides 合并），槽已占则 no-op（effect 仍入 `cardEffects`） |
+| `install`（epic 安装卡） | `primary` **不施加**（主武器与底盘固化，2026-12-26 §4.232：`applyCardEffects` 入口跳过、`cardEligible` 恒 false、`validateCard` 报错）；`secondary` **替换**已装副武器（#B8：非同型直接覆盖写入 `type` + 缺省值与 overrides 合并；同型重复安装幂等 no-op；effect 仍入 `cardEffects`） |
 | `upgrade`（rare/legendary 升级卡） | **仅当同型已持有**时合并 `statOverrides`，否则 no-op |
 
 - **副武器单槽不变量**（无 `secondarySlots`/`activeSecondaryIndex`）。
@@ -77,13 +79,13 @@
 
 （#G6，2026-09-21 新增）
 
-epic 安装卡 `weapon_primary_clip`（primary → clip，`statOverrides` 与 `WEAPON_DEFAULTS.primary.clip` 同源）；rare 扩容卡 `weapon_primary_clip_extended`（`{"clipSize":"+1"}`，`maxStacks 2`，每 +1 发弹夹间装填 +0.8×标准装填）。机制细则（0.7s 弹夹内固定间隔 / ×3.0 弹夹间整组 / 扩容递减收益）归口 [战斗规范 · 武器与装填](../combat/weapons-reload.md)。
+epic 安装卡 `weapon_primary_clip`（**已下架 2026-12-26，§4.232**；primary → clip，`statOverrides` 与 `WEAPON_DEFAULTS.primary.clip` 同源）；rare 扩容卡 `weapon_primary_clip_extended`（`{"clipSize":"+1"}`，`maxStacks 2`，每 +1 发弹夹间装填 +0.8×标准装填）。机制细则（0.7s 弹夹内固定间隔 / ×3.0 弹夹间整组 / 扩容递减收益）归口 [战斗规范 · 武器与装填](../combat/weapons-reload.md)。
 
 ## 电磁轨道炮重调
 
 （#G5，2026-09-21）
 
-epic 安装卡 `weapon_primary_railgun` 数值更新为 `reloadMult 1.8 / damageMult 1.8 / penMult 2.0 / shellSpeedMult 2.5 / pierce 1 / pierceDmgMul 0.6`（新增贯穿 2 目标）；rare 升级卡 `weapon_primary_railgun_upgrade`（`{reloadMult:1.7, shellSpeedMult:3.0}`）。细则归口 [战斗规范 · 武器与装填](../combat/weapons-reload.md)。
+epic 安装卡 `weapon_primary_railgun`（**已下架 2026-12-26，§4.232**）数值更新为 `reloadMult 1.8 / damageMult 1.8 / penMult 2.0 / shellSpeedMult 2.5 / pierce 1 / pierceDmgMul 0.6`（新增贯穿 2 目标）；rare 升级卡 `weapon_primary_railgun_upgrade`（`{reloadMult:1.7, shellSpeedMult:3.0}`）。细则归口 [战斗规范 · 武器与装填](../combat/weapons-reload.md)。
 
 ## `statOverrides` 支持 `"+N"` 相对增量
 
@@ -126,10 +128,10 @@ epic 安装卡 `weapon_primary_railgun` 数值更新为 `reloadMult 1.8 / damage
 
 Boss 此前只有 `assignBossSkills` 随机技能，`weapons` 恒为 `standard` + `none` ⇒ 主/副武器安装卡与升级卡对 Boss 完全不可见。现行：
 
-- **选择逻辑**（纯函数 `pickBossArmament(pool, {rng, bossNumber})`，`js/tank_cards.js`）：① 以 `primaryChance` 掷骰从 `slot=primary && action=install` 随机取 1 张；② 以 `secondaryChance` 掷骰从 `slot=secondary && action=install` 随机取 1 张；③ 对**已选中**的主/副武器类型，从 `action=upgrade && weaponType 匹配` 里逐张独立掷骰抽取，最多 `upgradeMax` 张（概率 `upgradeChance + bossNumber × upgradeChancePerBoss`）。任何一步无货静默跳过。
+- **选择逻辑**（纯函数 `pickBossArmament(pool, {rng, bossNumber, primaryType})`，`js/tank_cards.js`）：① 主武器由调用方经 `pickBossPrimaryType({rng, bossNumber})` 按 `primaryChance` 掷骰**直接选型**后传入（候选 = `WEAPON_PRIMARY_TYPES` 去 `standard`；不经卡牌，2026-12-26 §4.232 起）；② 以 `secondaryChance` 掷骰从 `slot=secondary && action=install` 随机取 1 张；③ 对**已选中**的主/副武器类型，从 `action=upgrade && weaponType 匹配` 里逐张独立掷骰抽取，最多 `upgradeMax` 张（概率 `upgradeChance + bossNumber × upgradeChancePerBoss`）。任何一步无货静默跳过。
 - **参数唯一口径 `RULES.boss.armament`**：`{ enabled, primaryChance 0.9, secondaryChance 0.7, upgradeMax 2, upgradeChance 0.55, upgradeChancePerBoss 0.1 }`。
-- **施加通道**：battle `assignBossArmament`（`tank_battle.html`，在 `assignBossSkills` 之后调用）经 `applyCardEffects` 施加 —— 与玩家卡牌**同一语义通道**（换装重置 stats 基线、升级仅同型合并），不另开旁路。
-- **实测分布（2026-10-18，500 次探针，真实卡池 191 张）**：平均每 Boss 携带 **3.27 张**卡（含升级卡 830 次），`applyCardEffects` 失败 0 次；主武器 five-way 均匀（各 22.2%~22.8%）、仍为标准主炮 9.8%；副武器 6 型各 10.8%~12.2%、空槽 29.6%。
+- **施加通道**：battle `assignBossArmament`（`tank_battle.html`，在 `assignBossSkills` 之后调用）：主武器经 `installPrimaryWeapon` **直接装型**（换型重置 `stats` 基线与 `_dbState`/`_clipState`，不经卡牌，§4.232）；副武器安装卡与升级卡经 `applyCardEffects` 施加 —— 与玩家卡牌**同一语义通道**（升级仅同型合并），不另开旁路。
+- **实测分布（2026-10-18，500 次探针，真实卡池 191 张）**：平均每 Boss 携带 **3.27 张**卡（含升级卡 830 次），`applyCardEffects` 失败 0 次；主武器 five-way 均匀（各 22.2%~22.8%）、仍为标准主炮 9.8%（2026-12-26 §4.232 起为四选一均匀 + 9.8% 标准炮，候选与概率不变）；副武器 6 型各 10.8%~12.2%、空槽 29.6%。
 - **可读性**：TAB 状态面板 Boss 行新增「武备:主武器+副武器·改装×N」，出生时日志输出 `BOSS 武备：…｜改装 …`。
 
 > 运行时（Boss 实体上的施加时机与简报）见 [Boss 规范 · 随机武备](../boss/behavior.md#boss-随机武备)。

@@ -1,0 +1,175 @@
+{
+  "id": "Object_490",
+  "class": "medium",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "clip",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "rws",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 3,
+  "traverseLimit": 180,
+  "maxSpeed": 125,
+  "turnRate": 2,
+  "turretTurnRate": 2.2,
+  "weight": 45,
+  "enginePower": 600,
+  "hp": 100,
+  "penetration": 165,
+  "damage": 55,
+  "reload": 2,
+  "shellSpeed": 1500,
+  "heightClass": "medium",
+  "trackWidth": 7,
+  "trackOffset": -2,
+  "spreadMult": 1,
+  "aimSpeed": 2,
+  "texture": "paint_soviet",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 160,
+    "width": 13,
+    "muzzle": "none",
+    "evac": {
+      "style": "long",
+      "pos": 30
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 45
+    },
+    "mantlet": {
+      "style": "collar",
+      "pos": 2,
+      "width": 30
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        33,
+        -9
+      ],
+      [
+        28,
+        -15
+      ],
+      [
+        -33,
+        -15
+      ],
+      [
+        -33,
+        15
+      ],
+      [
+        28,
+        15
+      ],
+      [
+        33,
+        9
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 100,
+      "side": 65,
+      "rear": 40
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        16,
+        -5.18
+      ],
+      [
+        11.68,
+        -11.34
+      ],
+      [
+        2.08,
+        -14
+      ],
+      [
+        -9.6,
+        -12.46
+      ],
+      [
+        -16,
+        -6.16
+      ],
+      [
+        -16,
+        6.16
+      ],
+      [
+        -9.6,
+        12.46
+      ],
+      [
+        2.08,
+        14
+      ],
+      [
+        11.68,
+        11.34
+      ],
+      [
+        16,
+        5.18
+      ]
+    ],
+    "faces": [
+      "front",
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front",
+      "front"
+    ],
+    "armor": {
+      "front": 140,
+      "side": 75,
+      "rear": 45
+    },
+    "pivot": {
+      "dx": 4,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 2,
+      "dy": 0
+    }
+  }
+}

@@ -509,3 +509,103 @@ D5 日志暴露三个不影响采样、但会误导判读的汇总问题：victo
 ### 5) 后续批次
 
 ⑤ 22+4 配表。
+
+## §4.231 车库武器固化 · 第五批 ⑤：首发 8 台核心档配表（2026-12-26）
+
+**前置**：§4.230（④-4 反炮兵雷达）。设计口径 `specs/combat/weapon-binding.md`「车辆与主副武器配表」——**用户 2026-12-26 定稿**（先拟 8 台数值草案，用户批准后落盘）。
+
+### 1) 结论
+
+- **落盘**：7 台新车 `tanks/{T-62,BMP-2,BMP-3,BMPT,2S19,T-72B,M1A2_SEP}.json`，`Leapard_1.json` 补 `class: "medium"` 与 `weapons`（standard / rws），既有数值未改。7 台新车 `availability = { player: true, ally: false, enemy: false }`（先只进玩家车库）。
+- **主武器类型 `howitzer`（增量机制）**：`weapons.primary.type === 'howitzer'` 时进入**主/副武器模式**（用户 2026-12-26 裁定）——主武器模式（缺省）= 主炮曲射 + 行进限速 1/3；副武器模式 = 副武器运作 + 满速行驶；右键 / F 切换（`toggleSpgMode`），**切换需要时间**（`RULES.weapons.spgModeSwitchSeconds`，占位 1.5s），切换中主/副都不可用、仍限速、再按无效。判据 `spgModeOf(t)`（`primary` / `secondary` / `switching`），计时 `updateSpgMode(t, dt)`；`fireTank` / `tryFire` 在副武器模式与切换中以 `spg-mode` 拒绝主炮，`updateSecondaryWeapon` 加模式门控（副武器只在副武器模式运作），`tank_move.js` 按 `spgSpeedLimited` 限速。`fireTank` 曲射分支与 `updateHowitzerBurst` 的参数覆盖改读 `primary.stats`；`RULES.weaponTypes.primary` 登记 `howitzer`；battle 的 AI 曲射击发注入 `aimPoint = 目标位置`。2S19 是首个消费者。
+- **数值**：逐台定稿值见 `specs/combat/weapon-binding.md`「首发 8 台核心档（已落地）」。
+- **测试**：`scripts/test-core-roster.js`（新，已登记进 `scripts/run-tests.js`）。
+
+### 2) 本批补定的口径（与设计页原写法的差异，待用户复核）
+
+- **导弹主武器化与车体瞄准未随本批落地**：设计页 2026-10-29 裁定「进首发」，但 2026-12-26 定稿的首发范围是 8 台核心档，二者不在其中。
+- **BMPT 双联 30mm**：用 `double_barrel` + `stats` 覆盖（伤害×0.22 / 穿深×0.8 / 装填×0.6）压到机炮量级。
+- **BMP-3 副武器**：用户 2026-12-26 裁定**限定导弹类**、具体后续再策划 ⇒ 落盘占位 `missile_wire`（原草案的 `agl` 作废）。
+- **BMP-3 弹种环 / 双联导弹箱**：未进首发；`missile_wire` 无 `count` 字段。
+- **2S19 装填**：曲射主路径 = `base.reload × 1.0`（3.0s），不吃 `WEAPON_DEFAULTS.primary.howitzer.reloadMult`（2.2）。
+- **卡牌边界**：副武器安装卡**暂存档**（用户 2026-12-26 裁定：不下架；副武器是固定还是限定为类别——机枪类 / 榴弹类 / 导弹类等——还需要测试）；曲射升级卡资格仍要求副武器槽 howitzer ⇒ 2S19 吃不到；主武器安装卡下架是独立子项。
+- **模式切换的占位值**：`spgModeSwitchSeconds = 1.5` 为 `[PLACEHOLDER]`，待用户标定；切换键沿用副武器交互键（右键 / F）。
+- **设计器回写**：`buildExport` 是白名单式拼装，载入再保存会丢 `class` / `passiveSlots` / `weapons`（`passiveSlots` 对既有 Obj 780 / tiger-I 同样会丢）。新增 `designerPassthroughForExport`（`js/tank_schema.js`）：载入时存、导出时原样回写；设计器的曲射模式开关仍作用于 `weapons.secondary`。
+- **`test-schema.js` ② 基线改写**：原断言「既有配置都不带 availability」按 8 台落地改为「仍有不带 availability 的既有配置 + 带 availability 的恰为 7 台新车且仅玩家池」。
+- **`test-rework-r3.js` 旧负向断言改写**：2026-09-15 曾断言 `RULES.weaponTypes.primary` 不含 howitzer；已被本批取代，改为「含 howitzer，但卡牌白名单 `WEAPON_PRIMARY_TYPES` 仍不含」。
+- **`test-browser-r4.cjs` 选车改写**：原取 `/api/tanks` 首台；8 台落盘后首台变成 2S19（装填 3.0s），A 段按 1.5s 装填标定的连发时序断言会失败 ⇒ 固定选 `Leapard_1`（缺省退到第一台非自行火炮）。A2 / A3 的固定时长窗口改为条件等待（A2 抗长帧、A3 抗首发延迟：机炮间隔 0.375s，原 400ms 窗口只留 25ms 余量）。
+- **`test-browser-run.cjs` 选车改写**：同上——2S19 的右键 / F 是模式切换，布雷器等副武器交互不再走 F。
+- **`tank_3d.html` 出战车**：原取玩家池首台；改为优先标准主炮车型（3D 切片的验收清单按直射标定，不能因配表落盘悄悄变成曲射 + 1/3 限速）。
+- **`applyTankConfig` 深拷贝 `spec.weapons`**：各页 `tank_model.js` 先于 `tank_weapons.js` 加载 ⇒ 顶层 `_normalizeTankWeapons` 恒为 null ⇒ 原引用挂法让卡牌就地改写的对象同时属于 `tankListData` 条目与同车型其它实体。车型 JSON 带 `weapons` 后这条路径才被走到。
+
+### 3) 验证
+
+- `node scripts/check-html.js` → `All checks passed`（exit 0）；`tsc --noEmit` 零输出（exit 0）；`validate-content.js` 全部通过；`audit-content.js` exit 0（2 条既有稀有度警告）。
+- 新增 `scripts/test-core-roster.js`（已登记进 `scripts/run-tests.js`）→ 全部通过：① 定稿数值落盘、② 限位与显式 class、③ 实例化与 `weapons` 不共享、④ 主武器规格倍率、⑤ 2S19 主/副武器模式与雷达、⑥ 型别池、⑦ `fireTank` 集成（含副武器模式 / 切换中主炮被拒的负向）。
+- `scripts/test-schema.js` ② 基线改写 + ⑧ 设计器回写；`scripts/test-bench-parity.js` 的 `DRIVER_HOME` 登记 `toggleSpgMode` / `updateSpgMode`。
+- `npm test` → **94 通过 / 0 失败 / 94 项**（exit 0）。
+- `npm run test:browser` → **九链全绿**（exit 0，236 条 PASS / 0 条 FAIL）。
+- `node scripts/wiki-check.js` → `broken=0 anchorBad=0`（全部通过）。
+- 过程：浏览器链前几轮暴露三处「取列表首台」的隐含假设（r4 A3 机炮连发时序、run #F6 布雷器 F、3D 切片装填 1.8s）——前两处改测试选车，3D 页改产品选车；见上。`test-schema.js` 有一次单跑失败、重跑通过（含真实 HTTP 段），全量链中通过。
+
+### 4) 过程教训
+
+- **`WEAPON_DEFAULTS.primary.howitzer` 早已存在**（`reloadMult 2.2` / `arcSpeed 260` / `splashRadius 90` / `moveSpeedRatio 1/3` / `spreadFactor 4`）：曲射分支读的是它而非内联缺省。草案阶段按「hsDef 缺失 → reloadMult 1.0」理解，落地时实测发现主路径是 `base.reload × 1.0`（不吃 `reloadMult`）——结论不变（3.0s 生效），但一度给 2S19 写了无效的 `stats.reloadMult = 1` 覆盖，已撤回。
+
+### 5) 后续批次
+
+⑤ 剩余 15 台新车配表 + 4 台既有车的固化字段；导弹主武器化与车体瞄准待排期。
+
+## §4.232 车库武器固化 · 第五批 ⑤（续）：主武器安装卡下架 + 设计器武器面板 + 清卡基线还原（2026-12-26）
+
+**前置**：§4.231（首发 8 台核心档配表）。设计口径 `specs/combat/weapon-binding.md`「主武器与底盘固化」（用户 2026-10-29 裁定）＋ `specs/editor/designer-weapon-config.md`「武器选择与赋值面板」。本批只收口「按现有文档与代码可直接执行」的部分，不含需要用户裁定的项。
+
+### 1) 结论
+
+- **主武器安装卡下架**：四张主武器安装卡（`weapon_primary_autocannon` / `_clip` / `_double_barrel` / `_railgun`）JSON 删除，卡池 212 → 208。三道防回潮闸门：`validateCardEffect` 对 `slot=primary && action=install` 报错、`cardEligible` 恒 false、`applyCardEffects` 入口跳过该效果（不写 `cardEffects`、不计入已施加）；`drawCardChoices` 的「主武器安装卡保底」一并移除。主武器**升级卡保留**；`clip` / `railgun` 的 6 张升级卡在对应车型落盘前无玩家可用车搭载，暂留 dormant。旧存档持有已删卡：读档重放静默跳过（`replayRestoredRunCardsIfPending`），车辆保持自身固化主武器。细则归口 `specs/cards/weapon-cards.md`。
+- **Boss 随机武备不受影响**：主武器改走**直接选型**——新增纯函数 `pickBossPrimaryType({rng, bossNumber})`（`primaryChance` 掷骰，候选 = `WEAPON_PRIMARY_TYPES` 去 `standard`）与 `installPrimaryWeapon(tank, type)`（换型重置 `stats` 基线与 `_dbState` / `_clipState`）；`pickBossArmament` 只选副武器安装卡与升级卡，`assignBossArmament` 先装主武器再施加卡牌。候选与概率不变，#U39 的既有表现保留。**Boss 侧是否随底盘固化仍待裁定**。细则归口 `specs/boss/behavior.md`。
+- **设计器武器面板落地**：`js/tank_weapons.js` 新增纯函数 `designerPrimaryTypes` / `designerSecondaryTypes` / `weaponsForDesigner` / `weaponParamRows` / `weaponStatApply` / `weaponsForExport`；`tank_designer.html` 数据 Tab 新增「武器」区块（旧「主炮模式」下拉并入，曲射 = `howitzer`）；`designer.js` 接线（载入回填、类型切换清空覆盖、导出写 `weapons.primary` / `weapons.secondary` 的 `type` + `stats`，两槽皆缺省时不写键）。`DESIGNER_PASSTHROUGH_KEYS` 自本批起不含 `weapons`。未落地：弹种环、试射预览、`missile_wire` 主武器入口。细则归口 `specs/editor/designer-weapon-config.md`。
+- **清卡 / 单卡回滚按车型基线还原**（本批验证链抓出的回归）：`clearCardsFromTank` 原先把武器写死还原成 `standard` / `none`；§4.231 车型带 `weapons` 后，开发者面板「清除全部 / −1 回滚」会把 2S19 / BMP-2 等车型的固化主/副武器抹掉。改为按 `applyTankConfig` 摄入时写入的基线快照 `tank._baseWeapons` 还原（无快照的旧实体 / 测试桩退回 `standard` / `none`），并一并失效派生缓存（`_dbState` / `_clipState` / 副武器装填 / 导弹锁定与开关态）。
+- **线导导弹**：核实为**无缺陷**——发射时存的是 `fireCtx.mouseWorld` 的对象引用，两页 mousemove 只原地改 x/y，`stepShells` 逐帧读 `shooter._secondaryTargetPos`；补回归断言锁住，防「改成分配新对象」类回潮。
+- **顺带修正的过期文档**：`specs/cards/weapon-cards.md` 原写副武器安装「仅空槽写入、槽已占则 no-op」，与代码（#B8 替换语义）不符，随本批改为现行口径。
+
+### 2) 测试
+
+- 改写 / 新增：`scripts/test-cards.js`（#U39 ①②③⑤、#J2、#U42 改为「主武器安装卡不可施加 / 不可抽 / 校验报错」与 `pickBossPrimaryType` / `installPrimaryWeapon` 契约）、`scripts/test-card-picker.js`（分类基线 23 → 19）、`scripts/test-weapon-upgrade-balance.js`（升级卡可获取性契约改为「副武器 = 安装卡；主武器 = 玩家可用车搭载」）、`scripts/test-schema.js`（⑧ 改写 + 新增 ⑨ 武器面板契约）、`scripts/test-fire.js`（线导制导实测：移动鼠标后弹道航向 0.54 → 2.02 rad）、`scripts/test-bench-parity.js`（段③ `mouseWorld` 原地改写）、`scripts/test-p2g-wiring.js`（第 11 段：页面原版 `garrisonSoftlockEscaped` 行为断言 + #AB19 特征化）、`scripts/test-exit-reachability.js`（同进程跑默认 / 回退两分支，各 72 节点）、`scripts/test-panels.js`（清卡基线还原 + 负向）、`scripts/test-browser-r4.cjs`（A2~A4 改用 `installPrimaryWeapon`；F2 改为主武器安装卡负向）、`scripts/test-browser-run.cjs`（卡牌选择器用例改用副武器安装卡 + 基线还原）。
+- 负向断言：主武器安装卡不可施加 / 不可抽 / 校验报错；Boss 武备里不得出现主武器安装卡；无基线快照时清卡退回 `standard` / `none`；#AB19 特征化（「已点亮但未兜底 ⇒ 现行判据不解锁」）。
+- 验证链首轮抓出两处并已修复：① 设计器提示文案泄露内部常量名（`test-bench-tools.js` 判红）；② 浏览器 run 链卡牌选择器用例依赖已下架的「双联火炮」安装卡，并由此暴露上面的清卡基线回归。
+
+### 3) 三链验证记录（2026-12-26）
+
+- `npm run check`（check-html + `tsc --noEmit`）→ exit 0，末行 `All checks passed.`。
+- `npm test` → **94 通过 / 0 失败**，共 94 项，总耗时 185.5s，exit 0。
+- `npm run test:browser` → **九链全绿**（236 条 PASS / 0 条 FAIL，末行「全部通过」），exit 0。
+- `node scripts/wiki-check.js` → `broken=0 anchorBad=0 path=0 struct=0 template=0`。
+- 上述三链跑完之后只追加了注释（两个超过 50 行的函数补 `/** ... */` 接口注释），追加后复跑 `check-html` + `tsc --noEmit`（exit 0）与 `test-panels` / `test-schema` / `test-qa`（全绿）。
+
+## §4.233 车库武器固化 · 第五批 ⑤（收尾）：其余 15 台新车配表落盘（2026-12-26）
+
+**前置**：§4.231（首发 8 台核心档）、§4.232（主武器安装卡下架 + 设计器武器面板）。设计口径 `specs/combat/weapon-binding.md`「车辆与主副武器配表（22 + 4 台）」——**用户 2026-12-26 批准草案后落盘**（草案自检 15 台 0 问题）。
+
+### 1) 结论
+
+- **落盘**：15 台新车 `tanks/{M60A1, Leopard_2A6, Challenger_2, K2, T-14, Puma, ZBD-04A, Warrior, CV9035, Centauro_B1, BTR-82A, PzH_2000, 2S7_Pion, Object_490, PL-01}.json`，全部 `availability = { player: true, ally: false, enemy: false }`。至此 **22 台新车全部落盘**（§4.231 7 台 + 本批 15 台），既有 6 台三池不变。
+- **主武器类型覆盖到 6 型**：`standard` / `autocannon` / `double_barrel`（BMPT）/ `clip`（Object_490）/ `railgun`（PL-01）/ `howitzer`（2S19 / PzH_2000 / 2S7_Pion）。武器 `stats` 全部为空（规格 = 缺省），不写覆盖。
+- **升级卡可获取性闭合**：Object_490 与 PL-01 落盘后，`clip` / `railgun` 的 6 张主武器升级卡不再是 dormant（`scripts/test-weapon-upgrade-balance.js` 报「主武器 dormant 0 张」）——§4.232 留下的「6 张休眠卡」待定项就此消除。
+- **3D 切片基线固定**：落盘后玩家池「第一台标准主炮」从 Leopard 1 变成 Centauro B1（装填 2.2s、极速 165），会改动 R1 / G1 验收清单的标定手感；`tank_3d.html` 改为优先 Leopard 1（池内没有时退回首台标准主炮，再没有才回落首台）。
+- **设计表里未实现的专属机制**：T-14「无人炮塔被击穿减伤」、Puma「空爆弹」——车型 JSON 无对应字段，本批只落数值；是否补机制待裁定。
+- **仍未落地**：IT-1 / 9P157-2 菊花-S（导弹主武器化）、Strv 103B（车体瞄准）依赖未落地机制；Obj 780 / Tiger I / Panzer IV / Hummel 4 台既有车未按固化字段改造（低配 rws 数值待定）。细则归口 `specs/combat/weapon-binding.md`「其余 15 台（已落地）」。
+
+### 2) 测试
+
+- 新增 `scripts/test-roster-rest.js`（已登记进 `scripts/run-tests.js`）：① 定稿数值逐台落盘（class / 武器 / 六维 / 装甲 / 阵营 / 武器 stats 为空）；② 限位与几何尺寸、`deriveTankClass` 显式 class、`validateTank`；③ 实例化 stats 一致、马力未被耦合上限钳制、基线武器快照 = spec；④ 主武器规格倍率（standard 无规格 / autocannon / clip / railgun 取缺省 / howitzer 恒曲射且倍率 1）与负向（非自行火炮无主/副模式）；⑤ 型别池（22 台新车仅玩家池、既有 6 台三池不变、负向：新车不进敌军池）。
+- 改写 `scripts/test-schema.js` ②（带 `availability` 的从 7 台改为 22 台新车）；`scripts/test-browser-3d.cjs` 的「装填完成后可再次开火」从固定 1800ms 墙钟改为按游戏内 `reloadT` 判完成。
+- 负向断言：新车一台都不进敌军池；非自行火炮 `spgModeOf = null`。
+- 验证链首轮抓出两处并已修复：① `test-schema.js` ② 仍按「恰为 7 台」断言；② 3D 链玩家车换成 Centauro B1 后固定等待不够（见上「3D 切片基线固定」）。
+
+### 3) 三链验证记录（2026-12-26）
+
+- `npm run check`（check-html + `tsc --noEmit`）→ exit 0，末行 `All checks passed.`。
+- `npm test` → **95 通过 / 0 失败**，共 95 项，总耗时 190.3s，exit 0。
+- `npm run test:browser` → **九链全绿**（236 条 PASS / 0 条 FAIL，末行「全部通过」），exit 0。
+- `node scripts/wiki-check.js` → `broken=0 anchorBad=0 path=0 struct=0 template=0`。

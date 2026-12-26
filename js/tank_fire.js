@@ -21,9 +21,44 @@ function _isHowitzerMode(t){
       if (w && typeof w.isHowitzerMode === 'function') return w.isHowitzerMode(t);
     } catch (e) { /* 纯逻辑测试环境 */ }
   }
-  // 内联等价兜底（与 js/tank_weapons.js isHowitzerMode 同口径，含 #X5 运行时开关）
-  return !!(t && t.weapons && t.weapons.secondary && t.weapons.secondary.type === 'howitzer')
+  // 内联等价兜底（与 js/tank_weapons.js isHowitzerMode 同口径，含 #X5 运行时开关与序 8 ⑤ 主武器类型）
+  if (!(t && t.weapons)) return false;
+  if (t.weapons.primary && t.weapons.primary.type === 'howitzer') {
+    // 自行火炮：只在主武器模式且不在切换中时曲射（与 tank_weapons.js spgModeOf 同口径）
+    return t._spgMode !== 'secondary' && !(t._spgSwitchT > 0);
+  }
+  return !!(t.weapons.secondary && t.weapons.secondary.type === 'howitzer')
     && t._howitzerOn !== false;
+}
+// 序 8 ⑤（2026-12-26 §4.231）：自行火炮判据 + 主/副武器模式切换的惰性解析（同 _isHowitzerMode 三层）。
+function _isSpgVehicle(t){
+  if (typeof isSpgVehicle === 'function') return isSpgVehicle(t);
+  if (typeof require !== 'undefined') {
+    try {
+      var w = require('./tank_weapons.js');
+      if (w && typeof w.isSpgVehicle === 'function') return w.isSpgVehicle(t);
+    } catch (e) { /* 纯逻辑测试环境 */ }
+  }
+  return !!(t && t.weapons && t.weapons.primary && t.weapons.primary.type === 'howitzer');
+}
+function _toggleSpgMode(t){
+  const g = _G('toggleSpgMode', null);
+  if (typeof g === 'function') return g(t);
+  if (typeof require !== 'undefined') {
+    try {
+      var w2 = require('./tank_weapons.js');
+      if (w2 && typeof w2.toggleSpgMode === 'function') return w2.toggleSpgMode(t);
+    } catch (e) { /* 纯逻辑测试环境 */ }
+  }
+  // 内联等价兜底（与 js/tank_weapons.js toggleSpgMode 同口径）
+  if (!(t && t.weapons && t.weapons.primary && t.weapons.primary.type === 'howitzer')) return null;
+  if (t._spgSwitchT > 0) return 'switching';
+  t._spgMode = (t._spgMode === 'secondary') ? 'primary' : 'secondary';
+  const R = (typeof RULES !== 'undefined' && RULES.weapons && typeof RULES.weapons.spgModeSwitchSeconds === 'number')
+    ? RULES.weapons.spgModeSwitchSeconds : 1.5;
+  t._spgSwitchT = Math.max(0, R);
+  t._howitzerBurst = null;
+  return t._spgMode;
 }
 // 序 8 ④-4（2026-12-25）：反炮兵雷达记录击发——敌方 G 类（tankClass 'spg'）记为玩家侧方位来源；
 //   玩家/友军曲射（isHowitzerMode）计入炮位暴露累计。纯逻辑在 js/tank_radar.js，本处只做惰性解析
@@ -378,7 +413,10 @@ function firePrimaryShell(shooter, target, hitPref, ctx, lateralOffsetPx, dmgSca
     //   ⚠️ `tank.base` 与 `tank.stats` 的区别是本条的全部要害：stats 是 base + modifiers 的
     //   三层聚合结果，任何主武器卡/局内升级都会进 modifiers。曲射必须读 base。
     const hsDef = (typeof WEAPON_DEFAULTS !== 'undefined' && WEAPON_DEFAULTS.primary && WEAPON_DEFAULTS.primary.howitzer) || {};
-    const secStats = (shooter.weapons.secondary && shooter.weapons.secondary.stats) || {};
+    // 序 8 ⑤：主武器类型 howitzer（自行火炮）时参数覆盖读 `primary.stats`；槽位模式载体仍读 `secondary.stats`。
+    const _hsStatsSrc = (shooter.weapons.primary && shooter.weapons.primary.type === 'howitzer')
+      ? shooter.weapons.primary : shooter.weapons.secondary;
+    const secStats = (_hsStatsSrc && _hsStatsSrc.stats) || {};
     const hs = Object.assign({}, hsDef, secStats);
     // 基础值通道：base 缺失时回退 stats（老实体/测试桩兼容），但绝不主动读 modifiers。
     const _baseDmg = (shooter.base && typeof shooter.base.damage === 'number') ? shooter.base.damage
@@ -514,7 +552,10 @@ function updateHowitzerBurst(shooter, dt, ctx) {
     // 队列打完 → 整组装填（与 fireTank 同口径：榴弹炮 = 标准主炮装填，不吃主武器 reloadMult）；
     //   参数同 firePrimaryShell 的合并顺序。
     const _hsDef2 = (typeof WEAPON_DEFAULTS !== 'undefined' && WEAPON_DEFAULTS.primary && WEAPON_DEFAULTS.primary.howitzer) || {};
-    const _secStats2 = (shooter.weapons.secondary && shooter.weapons.secondary.stats) || {};
+    // 序 8 ⑤：主武器类型 howitzer 时参数覆盖读 `primary.stats`（与 fireTank 曲射分支同源）。
+    const _hsStatsSrc2 = (shooter.weapons.primary && shooter.weapons.primary.type === 'howitzer')
+      ? shooter.weapons.primary : shooter.weapons.secondary;
+    const _secStats2 = (_hsStatsSrc2 && _hsStatsSrc2.stats) || {};
     const hs = Object.assign({}, _hsDef2, _secStats2);
     const debuff = (typeof debuffReloadRate === 'function') ? debuffReloadRate : function(){ return 1; };
     // 2026-10-23（用户裁定）：装填改读**基础装填** `tank.base.reload`，不再读三层聚合的
@@ -851,6 +892,8 @@ function fireTank(shooter, target, hitPref, ctx, salvo){
   if(shooter.debuffs && shooter.debuffs.breech > 0) return _rej(shooter, 'breech');
   // 2026-09-15 W6：autocannon 过热锁定——heatLockT>0 期间禁止开火（其他武器无此字段，天然无影响）
   if(shooter.heatLockT !== undefined && shooter.heatLockT > 0) return _rej(shooter, 'overheat');
+  // 序 8 ⑤：自行火炮在副武器模式 / 切换中——主炮不可击发（否则会按直射打出主炮）
+  if(_isSpgVehicle(shooter) && !_isHowitzerMode(shooter)) return _rej(shooter, 'spg-mode');
   if(!gunRoot||!gunTip||!find) return _rej(shooter, 'no-wiring');
   // #W-I（2026-10-19）：榴弹炮曲射**豁免炮口贯穿预检**——弹道是抛物落点，出膛段贴掩体
   //   不代表落点被挡（可行性结论第 2 问：预检与弹道类型无关，曲射需单独豁免）。
@@ -979,6 +1022,8 @@ function tryFire(ctx, salvo){
     if(!c.shells && !_G('shells',null)) return _rej(player, 'no-shells');
     return ft(player, null, null, c, salvo);
   }
+  // 序 8 ⑤：自行火炮在副武器模式 / 切换中——主炮不可击发
+  if(_isSpgVehicle(player)) return _rej(player, 'spg-mode');
   const target=nearest(player);
   // 2026-10-30 用户反馈「场上没有敌人时，无法开炮」：防线式节拍的 lineHold 窗口
   //   （等玩家推进）可能长达数十秒无敌人 ⇒ 主炮被 'no-target' 拒绝，玩家连打可破坏墙、
@@ -1018,6 +1063,8 @@ function tryFireSecondary(ctx){
   if(!player||!player.weapons) return false;
   const w=player.weapons.secondary;
   if(!w || !w.type || w.type==='none') return false;
+  // 序 8 ⑤：自行火炮的交互键 = 主/副武器模式切换（副武器槽本身不击发）
+  if(_isSpgVehicle(player)) return _toggleSpgMode(player);
   // 序 8 ④-1：自动塔（rws / agl / sam 与旧键 turret）不响应击发——自主运作，设计例外
   // 惰性取值：浏览器用全局（tank_weapons.js 先于本模块加载，时序安全），Node 用 require 兜底
   let _isAuto=_G('isSecondaryAutoType',null);

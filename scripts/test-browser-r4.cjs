@@ -108,7 +108,12 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
     const tanks = await tankResp.json();
     const tankIds = Object.keys(tanks || {});
     check('api/tanks 返回至少 1 辆坦克（r4）', tankIds.length > 0, `count=${tankIds.length}`);
-    const tankId = tankIds[0];
+    // 2026-12-26（序 8 ⑤ §4.231）：首发 8 台核心档落盘后列表首台变成 2S19（自行火炮，装填 3.0s），
+    //   而 A 段的连发时序断言按 1.5s 装填标定（reloadMult 0.25 × 1.5s ≈ 0.375s/发）⇒ 固定选 Leopard 1；
+    //   列表里没有它时退到第一台非自行火炮。
+    const tankId = tankIds.includes('Leapard_1') ? 'Leapard_1'
+      : (tankIds.find(id => !(tanks[id] && tanks[id].weapons && tanks[id].weapons.primary
+        && tanks[id].weapons.primary.type === 'howitzer')) || tankIds[0]);
     const slotId = 'e2e-r4-slot';
     const savesMetaKey = 'rogue-tank-saves-meta';
     const slotKey = 'rogue-tank-save:' + slotId;
@@ -306,11 +311,21 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
       check(`A1 默认主炮（${t1}）：空格击发 → 发射 ${expect1} 发`, s1 - s0 === expect1, `type=${t1} shots=${s1 - s0} reject=${rej}`);
     }
     {
-      await page.evaluate(() => window.__TEST__.giveCard('weapon_primary_double_barrel'));
+      // 序 8 ⑤（§4.232）：主武器安装卡已下架——主武器各类型改由 installPrimaryWeapon 直接装型
+      await page.evaluate(() => { installPrimaryWeapon(entities.find(e => e.id === 'player'), 'double_barrel'); });
       await fireReady();
       const s0 = (await shotsNow()).primary;
-      await page.keyboard.down(' ');
-      await waitFor(200); await page.keyboard.up(' ');
+      // 2026-12-26（序 8 ⑤ §4.231）：抗长帧——原实现固定「按住 200ms + 等 150ms」，主循环一帧都没跑时
+      //   空格 keydown 到达页面但开火轮询没执行 ⇒ shots=0。改为「短按 → 查计数 → 最多 8 次」，语义不变
+      //   （一次齐射恰好 2 发；换管 0.8s 内的后续短按不会连发）。
+      let fired = 0;
+      for (let i = 0; i < 8 && fired === 0; i++) {
+        await page.keyboard.down(' ');
+        await waitFor(120);
+        await page.keyboard.up(' ');
+        await waitFor(120);
+        fired = (await shotsNow()).primary - s0;
+      }
       await waitFor(150);
       const s1 = (await shotsNow()).primary;
       const db = await page.evaluate(() => {
@@ -321,20 +336,30 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
         db.type === 'double_barrel' && db.count === 2 && s1 - s0 === 2, `type=${db.type} count=${db.count} shots=${s1 - s0}`);
     }
     {
-      await page.evaluate(() => window.__TEST__.giveCard('weapon_primary_autocannon'));
+      // 序 8 ⑤（§4.232）：主武器安装卡已下架——主武器各类型改由 installPrimaryWeapon 直接装型
+      await page.evaluate(() => { installPrimaryWeapon(entities.find(e => e.id === 'player'), 'autocannon'); });
       await fireReady();
       const s0 = (await shotsNow()).primary;
+      // 2026-12-26（序 8 ⑤ §4.231）：抗首发延迟——原实现固定按住 400ms，而机炮间隔 = reloadMult 0.25
+      //   × 1.5s = 0.375s ⇒ 首发只要晚 25ms，窗口里就只剩 1 发。改为「按住 → 查计数 → 最多 10 次」，
+      //   语义不变（按住连发 ≥2 发且热量积累）。
+      let fired = 0;
       await page.keyboard.down(' ');
-      await waitFor(400); await page.keyboard.up(' ');
+      for (let i = 0; i < 10 && fired < 2; i++) {
+        await waitFor(200);
+        fired = (await shotsNow()).primary - s0;
+      }
+      await page.keyboard.up(' ');
       await waitFor(120);
       const s1 = (await shotsNow()).primary;
       const heat = await page.evaluate(() => entities.find(e => e.id === 'player').heatPct);
-      // autocannon 装填 = reloadMult 0.25 × 1.5s ≈ 0.375s/发 → 400ms 内 2 发即「连发」成立
+      // autocannon 装填 = reloadMult 0.25 × 1.5s ≈ 0.375s/发 → 按住期间打出第 2 发即「连发」成立
       check('A3 autocannon：空格按住连发（≥2 发）且热量积累（heatPct>0）',
         s1 - s0 >= 2 && heat && heat > 0, `shots=${s1 - s0} heatPct=${heat}`);
     }
     {
-      await page.evaluate(() => window.__TEST__.giveCard('weapon_primary_railgun'));
+      // 序 8 ⑤（§4.232）：主武器安装卡已下架——主武器各类型改由 installPrimaryWeapon 直接装型
+      await page.evaluate(() => { installPrimaryWeapon(entities.find(e => e.id === 'player'), 'railgun'); });
       await fireReady();
       const s0 = (await shotsNow()).primary;
       await page.keyboard.down(' ');
@@ -342,7 +367,7 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
       await waitFor(150);
       const s1 = (await shotsNow()).primary;
       const tp = await primaryType();
-      check('A4 railgun：安装生效 + 空格单发', tp === 'railgun' && s1 - s0 === 1, `type=${tp} shots=${s1 - s0}`);
+      check('A4 railgun：直接装型生效 + 空格单发', tp === 'railgun' && s1 - s0 === 1, `type=${tp} shots=${s1 - s0}`);
     }
 
     // ---- B：副武器 F 击发（五类）----
@@ -657,25 +682,19 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
       check('#J1 持 2 张槽位卡后（1→3）可再布一轮', r2.mines > r1.mines,
         `第 2 轮 ${r2.mines} 枚（上一轮 ${r1.mines}）`);
     }
-    // F2 #J2 主武器换装不继承旧武器专有机制（电磁炮 pierce → 其他主炮仍可贯穿）
+    // F2 序 8 ⑤（§4.232）：主武器安装卡已下架——卡池里没有，手工构造的安装效果也不施加
     {
-      const swap = await page.evaluate(() => {
+      const r = await page.evaluate(() => {
         const p = entities.find(e => e.id === 'player');
-        // 前置用例（A 段）已用过 double_barrel / autocannon 卡，maxStacks=1 会让 applyCardEffects 直接 return []
-        // —— 本用例测的是「换装语义」，故先复位应用计数（只影响本用例，不改变产品行为）。
-        p._cardApplyCount = {};
+        const before = p.weapons.primary.type;
         const rail = window.__TEST__.findCard('weapon_primary_railgun');
-        const dbl = window.__TEST__.findCard('weapon_primary_double_barrel');
-        const res = { hasRail: !!rail, hasDbl: !!dbl, before: p.weapons.primary.type };
-        if (rail) { window.__TEST__.applyCard(rail); res.afterRail = { type: p.weapons.primary.type, pierce: p.weapons.primary.stats.pierce }; }
-        if (dbl) { window.__TEST__.applyCard(dbl); res.afterDbl = { type: p.weapons.primary.type, pierce: p.weapons.primary.stats.pierce, pdm: p.weapons.primary.stats.pierceDmgMul }; }
-        return res;
+        const applied = window.__TEST__.applyCard({ id: 'x_primary_install', name: 'x', rarity: 'epic', maxStacks: 1,
+          effects: [{ type: 'weapon', action: 'install', slot: 'primary', weaponType: 'standard', statOverrides: { pierce: 1 } }] });
+        return { hasRail: !!rail, before: before, appliedLen: Array.isArray(applied) ? applied.length : -1, after: p.weapons.primary.type };
       });
-      check('#J2 装上电磁炮后具备 pierce', swap.hasRail && swap.afterRail && swap.afterRail.pierce >= 1, JSON.stringify(swap.afterRail));
-      check('#J2 换装其他主炮后不继承 pierce',
-        swap.hasDbl && swap.afterDbl && swap.afterDbl.type === 'double_barrel'
-        && swap.afterDbl.pierce === undefined && swap.afterDbl.pdm === undefined,
-        JSON.stringify(swap.afterDbl));
+      check('F2 主武器安装卡已下架：卡池无此卡', r.hasRail === false, JSON.stringify(r));
+      check('F2 手工构造的主武器安装效果不施加（主武器与底盘固化）',
+        r.appliedLen === 0 && r.after === r.before, JSON.stringify(r));
     }
     // F3 #J3 全屏幕渲染敌人：不再有视野距离剔除（远处敌人仍被绘制 / 可被命中）
     {

@@ -62,11 +62,11 @@
 
 （原 §4，#U39，2026-10-18 用户反馈「boss 似乎还不会随机到这些武器和升级」）
 
-Boss 此前只有随机技能，`weapons` 恒为 `standard` + `none` ⇒ 主/副武器安装卡（`weapon_primary_*` / `weapon_secondary_*`）与全部武器升级卡对 Boss **完全不可见**。现行：
+Boss 此前只有随机技能，`weapons` 恒为 `standard` + `none` ⇒ 主/副武器安装卡（`weapon_primary_*` / `weapon_secondary_*`）与全部武器升级卡对 Boss **完全不可见**。现行（主武器一支于 2026-12-26 §4.232 改为直接选型）：
 
-- **选择**：纯函数 `pickBossArmament(pool, {rng, bossNumber})`（`js/tank_cards.js`）—— ① 以 `primaryChance` 掷骰从 `slot=primary && action=install` 随机取 1 张；② 以 `secondaryChance` 掷骰从 `slot=secondary && action=install` 随机取 1 张；③ 对已选中的主/副武器**类型**，从 `action=upgrade && weaponType 匹配` 逐张独立掷骰，最多 `upgradeMax` 张（概率 `upgradeChance + bossNumber × upgradeChancePerBoss`）。任一步无货静默跳过，不抛错。
+- **选择**：纯函数 `pickBossArmament(pool, {rng, bossNumber, primaryType})`（`js/tank_cards.js`）—— ① 主武器由调用方经 `pickBossPrimaryType({rng, bossNumber})` 按 `primaryChance` 掷骰**直接选型**后传入（候选 = `WEAPON_PRIMARY_TYPES` 去 `standard`；不经卡牌，2026-12-26 §4.232 起）；② 以 `secondaryChance` 掷骰从 `slot=secondary && action=install` 随机取 1 张；③ 对已选中的主/副武器**类型**，从 `action=upgrade && weaponType 匹配` 逐张独立掷骰，最多 `upgradeMax` 张（概率 `upgradeChance + bossNumber × upgradeChancePerBoss`）。任一步无货静默跳过，不抛错。
 - **参数唯一口径** `RULES.boss.armament` = `{ enabled:true, primaryChance:0.9, secondaryChance:0.7, upgradeMax:2, upgradeChance:0.55, upgradeChancePerBoss:0.1 }`。
-- **施加**：battle `assignBossArmament`（`spawnBossFromDef` 内、`assignBossSkills` 之后）经 `applyCardEffects` 施加 —— **与玩家卡牌同一语义通道**（换装重置 `stats` 基线、升级仅同型合并、`_spec`/`_dbState`/`_clipState` 缓存失效）。Boss 侧不维护 `_cardApplyCount`（属性独立、无跨局残留）。
+- **施加**：battle `assignBossArmament`（`spawnBossFromDef` 内、`assignBossSkills` 之后）主武器经 `installPrimaryWeapon` **直接装型**（换型重置 `stats` 基线与 `_dbState`/`_clipState`，不经卡牌，§4.232）；副武器安装卡与升级卡经 `applyCardEffects` 施加 —— **与玩家卡牌同一语义通道**（升级仅同型合并）。Boss 侧不维护 `_cardApplyCount`（属性独立、无跨局残留）。
 - **实测分布（2026-10-18，500 次探针 / 真实卡池 191 张）**：平均每 Boss **3.27 张**武备卡（升级卡 830 次），施加失败 0；主武器各型 22.2%~22.8%（仍标准炮 9.8%），副武器 6 型 10.8%~12.2%（空槽 29.6%）。
 - **可读性**：TAB 状态面板 Boss 行追加 `· 武备:主武器+副武器·改装×N`；出生日志 `BOSS 武备：…｜改装 …`。
 

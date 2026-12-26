@@ -21,10 +21,10 @@
 | `docs/ISSUES.md` | 临时 | 只存**待处理 / 处理中**的已核实问题（每条须有 `file:line` 证据） |
 | `docs/ARCHIVE.md` | 只读索引 | 完结条目索引表 → `docs/archive/<yyyy-mm>.md` 分卷正文 |
 
-**目录**：§1 核心方向 · §2 架构演进 · §3 当前状态与下一步 · §4 批次落地结论（§4.1~§4.230；§4.1~§4.39 正文见归档快照与月度分卷，§4.40–§4.188 正文见 `DEVELOPMENT-batches-2026-10.md`，§4.189–§4.217 正文见 `DEVELOPMENT-batches-2026-11.md`，§4.218–§4.229 正文见 `DEVELOPMENT-batches-2026-12.md`）
+**目录**：§1 核心方向 · §2 架构演进 · §3 当前状态与下一步 · §4 批次落地结论（§4.1~§4.233；§4.1~§4.39 正文见归档快照与月度分卷，§4.40–§4.188 正文见 `DEVELOPMENT-batches-2026-10.md`，§4.189–§4.217 正文见 `DEVELOPMENT-batches-2026-11.md`，§4.218–§4.233 正文见 `DEVELOPMENT-batches-2026-12.md`）
 
 > **§4 编号说明（2026-09-23 文档整改）**：§0~§3 与 §4.1~§4.26 的**逐条正文**曾于 2026-09-22 提交 `994bdfd` 随 §4.27~§4.33 一并从本文件移除，且该次漏走 `AGENTS.md` §2.2 第 3 步「原文归档」（276 行原文未进归档分卷）。2026-09-23 整改已将该原文快照**补归档**至 `docs/archive/2026-09.md`（见 `docs/ARCHIVE.md` 索引 2026-09-23 行），本文件重建精简骨架并保留下方**§4 编号索引表**，使全部历史交叉引用可解析。
-> **续写规则**：新增批次一律在 §4 正文末尾按编号递增续写（**当前最大编号 §4.230**）；§4 正文只增不回改，被推翻的旧结论以注记指向新节。
+> **续写规则**：新增批次一律在 §4 正文末尾按编号递增续写（**当前最大编号 §4.233**）；§4 正文只增不回改，被推翻的旧结论以注记指向新节。
 
 ---
 
@@ -91,9 +91,12 @@
 - **车库武器固化 · 第四批 ④-1 型别池 6 型与自动塔攻/防模式（2026-12-25，§4.227）**：副武器型别池收敛为 `rws` / `agl` / `sam` / `missile` / `missile_wire` / `rocket` 六型——三型自动塔共用跟踪骨架、只在开火一步分叉（`rws` = 旧键 `turret` 同参同分支，`agl` 曲射越掩体，`sam` 锁定式）；池外旧键 `turret` / `mortar` / `mine_layer` / `smoke` / `howitzer` 保留机制、不进池。自动塔攻/防模式经 `RULES.weapons.secondaryModes` 开关（默认 `false`，关闭时与改动前逐位一致），F 走原生 keydown 边沿切模式。`agl` / `sam` 与模式档位的数值均为占位值、待标定；卡牌白名单暂不含三型（尚无升级卡）；型别下拉随 ⑤ 配表建。下一步 = 序 8 第四批 ④-2（右键交互）。
 - **车库武器固化 · 第四批 ④-2 右键 = 副武器主交互（2026-12-25，§4.228）**：键位表登记 `secondaryInteract: ['f', 'mouse2']`（右键 + F 双键值），旧 `fireSecondary` 退役；battle / bench 的右键 `mousedown`、F 的 `keydown` 边沿与 HUD 按钮共用同一入口——自动塔切攻/防模式、开关类各推进一次、手动型点按发射 1 次；主循环帧轮询删除（**F 不再按住连发，属行为变更**）；2D 开镜退役；3D 拦截右键菜单。顺带修正：浏览器端 `KEY_BINDINGS` 不是全局，bench 此前一直回落硬编码 `'f'`。下一步 = 序 8 第四批 ④-3（smoke 全车标配）。
 - **车库武器固化 · 第四批 ④-3 smoke 全车标配（2026-12-25，§4.229）**：G 键（用户 2026-12-25 裁定）投射烟幕，不占副武器槽、独立装填 `smokeReloadT`；共享入口 `fireSmokeStandard` / `updateSmokeStandard`，关停开关 `RULES.smokeStandard.enabled` 默认 `true`；三张烟幕卡下架（卡池 211 → 208），旧存档静默跳过、自动腾槽；bench 炮击测试入口从 G 让到 H。设计页写的 ESS 卡不存在、Strv 103B「smoke ×2 双管」与标配冲突，均留 ⑤。
-- **车库武器固化 · 第四批 ④-4 反炮兵雷达（2026-12-25，§4.230）**：设计先由用户定稿（身份判据 / 玩家被动卡 / 暴露语义）再落地——敌方 G 类 ≡ `tankClass === 'spg'`、玩家 / 友军自行火炮 ≡ `isHowitzerMode`；四张被动卡（基础 + 窗口延长 / 扇区收窄 / 多源测向）显示来袭方位且只给方向不给坐标；玩家 / 友军曲射滚窗累计达 2s ⇒ 炮位暴露 8s，暴露期敌方接战判定忽略隐蔽与视线遮断。纯逻辑 `js/tank_radar.js` + `RULES.radar`（默认 `false`，数值占位）。下一步 = 序 8 第五批 ⑤（22+4 配表）。
+- **车库武器固化 · 第四批 ④-4 反炮兵雷达（2026-12-25，§4.230）**：设计先由用户定稿（身份判据 / 玩家被动卡 / 暴露语义）再落地——敌方 G 类 ≡ `tankClass === 'spg'`、玩家 / 友军自行火炮 ≡ `isHowitzerMode`；四张被动卡（基础 + 窗口延长 / 扇区收窄 / 多源测向）显示来袭方位且只给方向不给坐标；玩家 / 友军曲射滚窗累计达 2s ⇒ 炮位暴露 8s，暴露期敌方接战判定忽略隐蔽与视线遮断。纯逻辑 `js/tank_radar.js` + `RULES.radar`（默认 `false`，数值占位）。下一步 = 序 8 第五批 ⑤（22+4 配表）——已落地，见下条。
+- **车库武器固化 · 第五批 ⑤ 首发 8 台核心档配表（2026-12-26，§4.231）**：7 台新车落盘 `tanks/*.json`（T-62 / BMP-2 / BMP-3 / BMPT / 2S19 / T-72B / M1A2_SEP，仅玩家池），Leopard 1 补 `class` 与 standard / rws；主武器类型 `howitzer` 落地（2S19：主武器模式曲射 3.0s + 限速 1/3，右键 / F 切副武器模式满速，切换耗时占位 1.5s）；BMP-3 副武器按裁定限定导弹类（占位 `missile_wire`）；副武器安装卡暂存档；设计器回写 `class` / `passiveSlots` / `weapons`。设计页的「导弹主武器化 / 车体瞄准进首发」未随本批落地。下一步 = ⑤ 剩余 15 台新车配表。
+- **车库武器固化 · 第五批 ⑤（续）：主武器安装卡下架 + 设计器武器面板（2026-12-26，§4.232）**：四张主武器安装卡下架（卡池 212 → 208，三道防回潮闸门），Boss 随机主武器改走 `pickBossPrimaryType` 直接选型（候选与概率不变，是否随底盘固化待裁定）；设计器数据 Tab「武器」区块落地（选型 + 参数赋值，导出 `weapons.*`）；清卡 / 单卡回滚按车型基线武器还原（`tank._baseWeapons`）；线导导弹核实无缺陷并补回归断言。下一步 = ⑤ 剩余 15 台新车配表（草案已拟、待批准）。
+- **车库武器固化 · 第五批 ⑤（收尾）：其余 15 台新车配表（2026-12-26，§4.233）**：15 台新车落盘 `tanks/*.json`（仅玩家池），22 台新车全部到位；主武器类型覆盖 6 型，Object_490 / PL-01 让 clip / railgun 的 6 张升级卡变为可获取；3D 切片玩家车固定为 Leopard 1 基线；T-14 减伤与 Puma 空爆弹未实现（待裁定）。下一步 = 4 台既有车的固化字段。
 - **MS3 启动（2026-11-01）**：经创意总监战略讨论 + 主程拆分，**下一阶段 = MS3「内容量落地与校准」**。① 战略层：节点任务类型体系定为**三型闭环 + 1 变速器**——歼灭（现行普通节点正名）+ 防御 + 占领，**突破**作时间节奏变速器；猎杀留长期池；敌后破坏因与「常驻巡逻不做」裁定冲突**已砍**、改造为猎杀变体留池；非战斗节点（商店/补给/事件）**纳入且「替换不追加」**；奖励走**轻量差异化**（score bonus + 稀有度权重）。② 规格落点（**均标「设计预留 / 未落地」，不得当现行口径引用**）：`specs/combat/node-mission-types.md`（含地图需求对照表与 **MS3 验收口径**四组判据）、`specs/boss/challenge-design.md`（Boss 设计**延迟**至「车库武器固化」实装后；冲撞暴君**降级**为单阶段武装点缀）。③ 实施拆分：`PLAN.md` §2.8.6（N1~N8 完成门）+ §2.8.6.1（M3-A~M3-J 硬串行链、写域与回退点；不设执行者/排期，待 Lead 裁定）。详见 **§4.199**；**M3-A~M3-H 已于 2026-11-02 全部落地（§4.203~§4.210，`RULES.nodeKinds` 与各分型全部缺省关闭）**。
-- **测试链**：**92 个 `scripts/test-*.js` + `validate-content.js` = 93 项登记**（2026-12-25 实测 **93 通过 / 0 失败**；最近一次全量运行见 §4.230；沙箱 workspace-write 下唯一失败项为 `test-asset-pipeline.js` 的 `spawnSync` EPERM，见 `AGENTS.md` §3.7）。新增形态门 `test-qa.js`：每个测试脚本必须 `require` `tank_utils` + `tank_rules` 且有 `ok/fails` 骨架。**浏览器链为九链**（`npm run test:browser`：smoke / r3 / run / r4 / ally / 3d / encounter / perf / **replay3d**，第九链 `scripts/test-browser-replay3d.cjs` 由 §4.175 新增）；`npm run check` EXIT=0。**渲染基线**单独走 `npm run baseline`（`scripts/browser-baseline.cjs`，默认 `--check`）；3D 基线按档拆三份，`npm run baseline:3d --all`（同义 `baseline:3d:all`）一次跑 720p / 1080p / deck。
+- **测试链**：**94 个 `scripts/test-*.js` + `validate-content.js` = 95 项登记**（2026-12-26 实测 **95 通过 / 0 失败**；最近一次全量运行见 §4.233；沙箱 workspace-write 下唯一失败项为 `test-asset-pipeline.js` 的 `spawnSync` EPERM，见 `AGENTS.md` §3.7）。新增形态门 `test-qa.js`：每个测试脚本必须 `require` `tank_utils` + `tank_rules` 且有 `ok/fails` 骨架。**浏览器链为九链**（`npm run test:browser`：smoke / r3 / run / r4 / ally / 3d / encounter / perf / **replay3d**，第九链 `scripts/test-browser-replay3d.cjs` 由 §4.175 新增）；`npm run check` EXIT=0。**渲染基线**单独走 `npm run baseline`（`scripts/browser-baseline.cjs`，默认 `--check`）；3D 基线按档拆三份，`npm run baseline:3d --all`（同义 `baseline:3d:all`）一次跑 720p / 1080p / deck。
 - **技术栈定性（2026-10-24 用户纠正，§4.125）**：**零依赖 / `file://` 直开 / Node 像素回归不是硬约束，只是目前的临时选择**。真 3D（WebGL/Three.js）**未被架构排除**；本阶段不做的理由是缺 3D 美术管线与玩法收益未证实。唯一口径 `specs/map/pseudo-3d-2p5d.md` §3.1。
 - **视野-隐蔽机制（2026-10-24 P1 落地，§4.128）**：三个结构性缺陷已补两条半——① `hasLineOfSight` 从 **`vision` 布尔**改为**高度分档**（`coverTiers[*].height` 18/18 键为唯一口径；判据 `height ≥ min(eyeZ,targetZ)`；用户选 C 方案 `LOS_HULL_Z=1.0m` ⇒ 灌木挡车体、不挡炮塔——**注记（2026-10-29，#AB18/§4.176）：该分级当日才在实机生效**（此前只在测试里、生产恒走炮塔口径），现为「目标静止+未开火 ⇒ 车体口径」的条件降档）；② 隐蔽加成从「相交即满额」改为**按覆盖深度折算**（中心满额/边缘半额）；③ 隐蔽对称化**保留接入未启用**（`RULES.camouflage.symmetric=false` + `tank_ai._enemyCamoMul`）。配套 **I0 模拟时钟**（`simNow/setSimNow/advanceSimNow`，13 处判定/计时挂钟读取已迁移，主循环逐帧注入）。**弹道侧 `getPartZRange`/`getExposure` 完全未改**。细归口 `specs/map/vision-stealth-3d-compat.md` §9。
 - **贴图资产口径（2026-10-23 用户裁定，§4.124）**：确定为「**程序化生成 + 后期贴图接线**」。程序化烘焙是现行唯一实机路径；PNG 通道（地图 `ASSET_DEFS.bake → assets/<key>.png`、坦克 `sprite` 四层 → `drawTankSprite`）代码保留但**当前盘上无图**（19 张坦克 PNG 已删除）。**本仓库不出图**——AI 出图链已整体删除；后期美术按 `docs/ASSETS-PIPELINE.md` 落盘并由 `covers-anchor-check.py` 验收，`scripts/test-asset-pipeline.js` 锁接线完整性。伪 3D 形态裁定为**俯视 2.5D**、研究见 `specs/map/pseudo-3d-2p5d.md`（**设计预留，未落地**）。
@@ -181,7 +184,7 @@
 - [2026-09 批次 (§4.27–§4.39)](DEVELOPMENT-batches-2026-09.md)
 - [2026-10 批次 (§4.40–§4.188)](DEVELOPMENT-batches-2026-10.md)
 - [2026-11 批次 (§4.189–§4.217)](DEVELOPMENT-batches-2026-11.md)
-- [2026-12 批次 (§4.218–§4.230)](DEVELOPMENT-batches-2026-12.md)
+- [2026-12 批次 (§4.218–§4.233)](DEVELOPMENT-batches-2026-12.md)
 
 ### 4.0 §4.1~§4.26 编号索引（正文见归档）
 

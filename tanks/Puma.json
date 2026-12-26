@@ -1,0 +1,155 @@
+{
+  "id": "Puma",
+  "class": "light",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "autocannon",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "rws",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 2,
+  "traverseLimit": 180,
+  "maxSpeed": 150,
+  "turnRate": 2.6,
+  "turretTurnRate": 3,
+  "weight": 31,
+  "enginePower": 720,
+  "hp": 72,
+  "penetration": 120,
+  "damage": 46,
+  "reload": 1.5,
+  "shellSpeed": 1350,
+  "heightClass": "light",
+  "trackWidth": 5,
+  "trackOffset": 0,
+  "spreadMult": 1.1,
+  "aimSpeed": 2.4,
+  "texture": "camo_nato",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 80,
+    "width": 8,
+    "muzzle": "single",
+    "evac": {
+      "style": "none",
+      "pos": 0
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 0
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 18
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        30,
+        -7
+      ],
+      [
+        21,
+        -13.5
+      ],
+      [
+        -30,
+        -13.5
+      ],
+      [
+        -30,
+        13.5
+      ],
+      [
+        21,
+        13.5
+      ],
+      [
+        30,
+        7
+      ]
+    ],
+    "faces": [
+      "front",
+      "side",
+      "rear",
+      "side",
+      "front",
+      "front"
+    ],
+    "armor": {
+      "front": 50,
+      "side": 30,
+      "rear": 20
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        13,
+        -7
+      ],
+      [
+        -2,
+        -11
+      ],
+      [
+        -13,
+        -8
+      ],
+      [
+        -13,
+        8
+      ],
+      [
+        -2,
+        11
+      ],
+      [
+        13,
+        7
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 60,
+      "side": 40,
+      "rear": 20
+    },
+    "pivot": {
+      "dx": 2,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 0,
+      "dy": 0
+    }
+  }
+}

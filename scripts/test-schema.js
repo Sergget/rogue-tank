@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
-const { validateTank, AVAILABILITY_KEYS, CONTRACT_FIELDS } = require('../js/tank_schema.js');
+const { validateTank, AVAILABILITY_KEYS, CONTRACT_FIELDS, designerPassthroughForExport, DESIGNER_PASSTHROUGH_KEYS } = require('../js/tank_schema.js');
 const { stripComments } = require('./lib/strip-comments.cjs');
 
 const ROOT = path.join(__dirname, '..');
@@ -48,14 +48,25 @@ section('② 既有 tanks/*.json 零回归');
 {
   const files = fs.readdirSync(TANKS_DIR).filter(f => f.endsWith('.json')).sort();
   ok(files.length > 0, `② 读到坦克配置（${files.length} 个）`);
-  let bad = 0, withAvail = 0;
+  // 2026-12-26（序 8 ⑤ §4.231 / §4.233）：22 台新车带 availability（先只进玩家车库）；
+  // 既有配置仍不带——「整块缺省合法」这条路径由它们继续真被走到。
+  const NEW_CORE = ['2S19', 'BMP-2', 'BMP-3', 'BMPT', 'M1A2_SEP', 'T-62', 'T-72B'];
+  const NEW_REST = ['M60A1', 'Leopard_2A6', 'Challenger_2', 'K2', 'T-14', 'Puma', 'ZBD-04A', 'Warrior',
+    'CV9035', 'Centauro_B1', 'BTR-82A', 'PzH_2000', '2S7_Pion', 'Object_490', 'PL-01'];
+  const NEW_IDS = NEW_CORE.concat(NEW_REST);
+  let bad = 0, withAvail = 0, legacy = 0, newPoolBad = 0;
   for (const f of files) {
     const spec = JSON.parse(fs.readFileSync(path.join(TANKS_DIR, f), 'utf8'));
     if (!validateTank(spec).ok) bad++;
-    if (spec.availability !== undefined) withAvail++;
+    if (spec.availability === undefined) { legacy++; continue; }
+    withAvail++;
+    const a = spec.availability;
+    if (!(NEW_IDS.includes(spec.id) && a.player === true && a.ally === false && a.enemy === false)) newPoolBad++;
   }
   ok(bad === 0, `② 既有配置全部通过校验（失败 ${bad} 个）`);
-  ok(withAvail === 0, '② 既有配置都不带 availability（证明「整块缺省合法」这条路径真被走到）');
+  ok(legacy > 0, `② 仍有不带 availability 的既有配置（${legacy} 个，证明「整块缺省合法」这条路径真被走到）`);
+  ok(withAvail === NEW_IDS.length && newPoolBad === 0,
+    `② 带 availability 的恰为新车 ${NEW_IDS.length} 台，且仅玩家池可用（异常 ${newPoolBad} 个）`);
   // 负向：缺省 availability 时必须合法（否则旧车存不进去）
   ok(validateTank({ id: 'x', hp: 100 }).ok, '② 负向对照：完全不带契约字段的 spec 必须通过');
 }
@@ -218,8 +229,9 @@ section('⑦ 设计器面板与导出接线');
   ok(missing.length === 0, `⑦ 页面含全部 ${ids.length} 个契约控件（缺：${missing.join(', ') || '无'}）`);
   const dup = ids.filter(id => (html.split(`id="${id}"`).length - 1) > 1);
   ok(dup.length === 0, `⑦ 控件 id 无重复（重复：${dup.join(', ') || '无'}）`);
-  ok(/<script src="js\/tank_schema\.js"><\/script>\s*<script src="designer\.js"><\/script>/.test(html),
-    '⑦ tank_schema.js 在 designer.js 之前引入');
+  // §4.232：tank_weapons.js（武器面板纯逻辑）夹在两者之间——顺序仍是 schema → weapons → designer
+  ok(/<script src="js\/tank_schema\.js"><\/script>\s*<script src="js\/tank_weapons\.js"><\/script>\s*<script src="designer\.js"><\/script>/.test(html),
+    '⑦ tank_schema.js → tank_weapons.js → designer.js 依次引入');
   const panelOf = (id) => {
     const i = html.indexOf(`id="${id}"`);
     const j = html.lastIndexOf('<div class="section panel-', i);
@@ -239,6 +251,97 @@ section('⑦ 设计器面板与导出接线');
     && /muzzleAnchor/.test('/* muzzleAnchor */ a') && !/muzzleAnchor/.test(stripComments('/* muzzleAnchor */ a'))
     && stripComments('a; // tanks/*.json\nb = 2;').includes('b = 2;'),
     '⑦ 防恒真：剥注释判据确实剥掉注释里的键名，且行注释里的 /* 不会吞掉后面的代码');
+}
+
+// ================= ⑧ 设计器未管理字段原样回写（§4.231；§4.232 起 weapons 改由武器面板管理） =================
+section('⑧ 设计器未管理字段原样回写');
+{
+  ok(DESIGNER_PASSTHROUGH_KEYS.join() === 'class,passiveSlots',
+    '⑧ 回写键名单 = class / passiveSlots（weapons 自 §4.232 起由武器面板管理）');
+  for (const id of ['2S19', 'BMPT', 'Leapard_1']) {
+    const spec = JSON.parse(fs.readFileSync(path.join(TANKS_DIR, id + '.json'), 'utf8'));
+    const pt = designerPassthroughForExport(spec);
+    ok(JSON.stringify(pt) === JSON.stringify({ class: spec.class, passiveSlots: spec.passiveSlots }) && pt.weapons === undefined,
+      `⑧ ${id} 的 class / passiveSlots 原样取出，weapons 不再透传`);
+  }
+  const spec = JSON.parse(fs.readFileSync(path.join(TANKS_DIR, '2S19.json'), 'utf8'));
+  const pt = designerPassthroughForExport(spec);
+  pt.class = 'heavy';
+  ok(spec.class === 'spg', '⑧ 负向：取出的是深拷贝，改它不动原 spec');
+  ok(JSON.stringify(designerPassthroughForExport({ id: 'x', hp: 1, weapons: { primary: { type: 'railgun' } } })) === '{}'
+    && JSON.stringify(designerPassthroughForExport(null)) === '{}',
+    '⑧ 负向：未管理字段缺省（或 spec 为空）时返回空对象；weapons 不进透传');
+  const code = stripComments(fs.readFileSync(path.join(ROOT, 'designer.js'), 'utf8'));
+  ok(code.includes('passthroughFields = designerPassthroughForExport(data)') && code.includes('..._pt,')
+    && code.includes('const _weapons = weaponsForExport(weaponConfig);')
+    && !code.includes("...(primaryMode === 'howitzer' ? { weapons: { secondary: { type: 'howitzer' } } } : {}),"),
+    '⑧ designer.js 载入时存、导出时回写；weapons 走武器面板导出，旧「只写 howitzer」分支已删');
+}
+
+// ================= ⑨ 设计器武器选型 / 参数赋值面板纯逻辑（§4.232） =================
+section('⑨ 设计器武器面板纯逻辑');
+{
+  const W = require('../js/tank_weapons.js');
+  // 型别下拉
+  ok(JSON.stringify(W.designerPrimaryTypes()) === JSON.stringify(RULES_MOD.RULES.weaponTypes.primary)
+    && W.designerPrimaryTypes().includes('howitzer') && !W.designerPrimaryTypes().includes('missile_wire'),
+    '⑨ 主武器下拉 = RULES.weaponTypes.primary（含 howitzer；导弹主武器化未落地故无 missile_wire）');
+  ok(W.designerSecondaryTypes().join() === 'none,rws,agl,sam,missile,missile_wire,rocket',
+    '⑨ 副武器下拉 = 无 + 型别池 6 型');
+  // 载入 → 导出 round-trip（已落盘核心档逐字节一致）
+  for (const id of ['2S19', 'BMPT', 'BMP-3', 'Leapard_1', 'T-62']) {
+    const spec = JSON.parse(fs.readFileSync(path.join(TANKS_DIR, id + '.json'), 'utf8'));
+    const out = W.weaponsForExport(W.weaponsForDesigner(spec));
+    ok(JSON.stringify(out) === JSON.stringify(spec.weapons), `⑨ ${id}：载入再导出 weapons 逐字节一致`);
+  }
+  // 缺省：不写 weapons 键
+  ok(W.weaponsForExport(W.weaponsForDesigner({ id: 'x' })) === null
+    && W.weaponsForExport(W.weaponsForDesigner({ weapons: { primary: { type: 'standard', stats: {} }, secondary: { type: 'none', stats: {} } } })) === null,
+    '⑨ 两槽都是缺省（standard + none）⇒ 不写 weapons 键');
+  // 池外旧键 / 表外覆盖键 / 槽位额外键原样保留
+  const legacy = W.weaponsForDesigner({ weapons: { primary: { type: 'standard' }, secondary: { type: 'howitzer', stats: { foo: 1 }, note: 'x' } } });
+  ok(legacy.secondary.type === 'howitzer' && legacy.secondary.extra.note === 'x' && legacy.secondary.stats.foo === 1,
+    '⑨ 载入：池外旧键 / 表外覆盖键 / 槽位额外键都进面板状态');
+  const outL = W.weaponsForExport(legacy);
+  ok(outL.secondary.type === 'howitzer' && outL.secondary.note === 'x' && outL.secondary.stats.foo === 1 && outL.primary.type === 'standard',
+    '⑨ 导出：池外旧键 / 表外覆盖键 / 槽位额外键原样回写');
+  // 参数行 = WEAPON_DEFAULTS 键集（数值 / 布尔），覆盖值优先
+  const rows = W.weaponParamRows('primary', 'double_barrel', { damageMult: 0.22 });
+  const def = W.getWeaponDefaults('primary', 'double_barrel');
+  ok(rows.map(r => r.key).join() === Object.keys(def).filter(k => typeof def[k] === 'number' || typeof def[k] === 'boolean').join()
+    && rows.find(r => r.key === 'damageMult').value === 0.22 && rows.find(r => r.key === 'damageMult').isDefault === false
+    && rows.find(r => r.key === 'reloadMult').isDefault === true,
+    '⑨ 参数行 = 缺省表键集；覆盖值优先并标非缺省');
+  const wire = W.weaponParamRows('secondary', 'missile_wire', { mode: 1, notAKey: 5 });
+  ok(!wire.some(r => r.key === 'mode') && !wire.some(r => r.key === 'notAKey'),
+    '⑨ 负向：只读键（mode）与表外键不生成输入行');
+  // 编辑写回
+  const s0 = { damageMult: 0.22 };
+  ok(W.weaponStatApply('primary', 'double_barrel', s0, 'damageMult', '0.3').damageMult === 0.3,
+    '⑨ 写入覆盖值');
+  ok(!('damageMult' in W.weaponStatApply('primary', 'double_barrel', s0, 'damageMult', '1')),
+    '⑨ 改回缺省值 ⇒ 删键（不写覆盖）');
+  ok(!('reloadMult' in W.weaponStatApply('primary', 'double_barrel', s0, 'reloadMult', '')),
+    '⑨ 空串 ⇒ 删键');
+  ok(JSON.stringify(W.weaponStatApply('primary', 'double_barrel', s0, 'damageMult', 'abc')) === JSON.stringify(s0),
+    '⑨ 非数值 ⇒ 不改');
+  ok(JSON.stringify(W.weaponStatApply('primary', 'double_barrel', s0, 'notAKey', 5)) === JSON.stringify(s0),
+    '⑨ 负向：表外键不接受编辑');
+  const b = W.weaponStatApply('primary', 'double_barrel', {}, 'altReload', true);
+  ok(b.altReload === true && !('altReload' in W.weaponStatApply('primary', 'double_barrel', b, 'altReload', false)),
+    '⑨ 布尔：勾选写覆盖、勾回缺省删键');
+  ok(s0.damageMult === 0.22, '⑨ 负向：weaponStatApply 是纯函数，不改入参');
+  // 页面接线形状
+  const html = fs.readFileSync(path.join(ROOT, 'tank_designer.html'), 'utf8');
+  const code = stripComments(fs.readFileSync(path.join(ROOT, 'designer.js'), 'utf8'));
+  ok(html.includes('id="weaponPrimaryType"') && html.includes('id="weaponSecondaryType"')
+    && html.includes('id="weaponPrimaryStats"') && html.includes('id="weaponSecondaryStats"')
+    && html.includes('js/tank_weapons.js') && !html.includes('weaponPrimaryMode'),
+    '⑨ 设计器页：四个面板挂点 + 加载 tank_weapons.js；旧「主炮模式」下拉已删');
+  ok(code.includes('weaponParamRows(') && code.includes('weaponStatApply(') && code.includes('weaponsForExport(weaponConfig)')
+    && code.includes('weaponConfig = weaponsForDesigner(data)') && code.includes('_syncWeaponPanelUI();')
+    && !code.includes('primaryMode'),
+    '⑨ designer.js：按表生成参数行、写回走纯函数、载入/导出接面板状态；旧 primaryMode 已删');
 }
 
 // ================= ⑤ 服务端入库拒绝（真实 HTTP） =================

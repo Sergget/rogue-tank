@@ -112,6 +112,12 @@ declare function normalizeTankWeapons(w: any): any;
 // 武器与槽位解耦（js/tank_weapons.js R-1 / 阶段七 7.2-7.3）
 declare var WEAPON_DEFAULTS: any;
 declare function getWeaponDefaults(category: string, type: string): any;
+declare function designerPrimaryTypes(): string[];
+declare function designerSecondaryTypes(): string[];
+declare function weaponsForDesigner(spec: any): any;
+declare function weaponParamRows(category: string, type: string, stats?: any): any[];
+declare function weaponStatApply(category: string, type: string, stats: any, key: string, rawValue: any): any;
+declare function weaponsForExport(cfg: any): any;
 declare function updateSecondaryTurret(t: any, dt: number, ctx?: any): boolean;
 declare function updateSecondaryMount(t: any, dt: number, ctx?: any): boolean;
 declare function updateSecondaryWeapon(t: any, dt: number, ctx?: any): boolean;
@@ -441,6 +447,8 @@ declare function computeAmmoConfig(shooter: any, ammoKey?: string): any;
 declare function drawCardChoices(pool: any[], n?: number, optsOrRng?: any): any[];
 declare function weightedRarity(r: any): string;
 declare function pickBossArmament(pool: any[], opts?: any): any[];
+declare function pickBossPrimaryType(opts?: any): string | null;
+declare function installPrimaryWeapon(tank: any, type: string): boolean;
 declare function cardEligible(card: any, owned: any): boolean;
 
 // 2026-10-23：被动技能卡（passive skill）分类与被动技能槽（坦克属性，默认 2 格、不可升级增减）
@@ -664,6 +672,12 @@ declare function applyEnemyAppearanceAndStats(tank: any, spec: any, anchorStats?
 declare function enemyPreviewStats(tankId: string, level: number, opts?: any): any;
 // #W-I（2026-10-20）：榴弹炮曲射模式判据（js/tank_weapons.js 导出；副武器语义）
 declare function isHowitzerMode(tank: any): boolean;
+// 序 8 ⑤（§4.231）：自行火炮主/副武器模式（js/tank_weapons.js）
+declare function isSpgVehicle(t: any): boolean;
+declare function spgModeOf(t: any): string | null;
+declare function spgSpeedLimited(t: any): boolean;
+declare function toggleSpgMode(t: any): string | null;
+declare function updateSpgMode(t: any, dt: number): boolean;
 
 // B1/B2（2026-10-29）：前向探测原语与绕障（js/tank_cover.js 导出；aiCtx 注入）
 declare function tierBlocksMove(tier: any): boolean;

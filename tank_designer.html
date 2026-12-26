@@ -65,17 +65,18 @@
       <div class="hint-text" style="font-size:10px; color:var(--text-dim);">三扩系数：移动/转车体/转炮塔三源散布的统一倍率（1 = 基准）；缩圈速度：瞄准圈收敛速度，越小缩圈越慢</div>
     </div>
 
-    <!-- #Z1/F2（2026-10-22 B6，需求 12）：主炮模式 -->
+    <!-- 序 8 ⑤（2026-12-26 §4.232）：武器选型与参数赋值面板（设计器武器配置端；旧「主炮模式」下拉并入此处） -->
     <div class="section panel-data">
       <h3>武器 Weapons</h3>
-      <div class="prop-row"><span class="lbl">主炮模式</span>
-        <select id="weaponPrimaryMode">
-          <option value="direct" selected>直射 Direct</option>
-          <option value="howitzer">曲射（榴弹炮模式）</option>
-        </select>
+      <div class="prop-row"><span class="lbl">主武器类型</span>
+        <select id="weaponPrimaryType"></select>
       </div>
-
-      <div class="hint-text" style="font-size:10px; color:var(--text-dim);">曲射模式<b>实际由副武器槽承载</b>：导出写 <span class="mono">weapons.secondary = { type: "howitzer" }</span>（运行时 <span class="mono">isHowitzerMode</span> 据此把主炮切曲射弹道，F 键切换直射/曲射）；直射模式不写 <span class="mono">weapons</span> 键。曲射落点受散布与地形影响，不适合精确点名。<br>限制：曲射并非新增主炮类型——主炮仍走 <span class="mono">weapons.primary</span>；副武器槽被此模式占用后不能再装其它副武器（要换回需先切回「直射」）。</div>
+      <div id="weaponPrimaryStats"></div>
+      <div class="prop-row" style="margin-top:6px;"><span class="lbl">副武器类型</span>
+        <select id="weaponSecondaryType"></select>
+      </div>
+      <div id="weaponSecondaryStats"></div>
+      <div class="hint-text" style="font-size:var(--fs-xs); color:var(--text-dim);">参数行按所选型别的缺省参数表自动生成；与缺省相同的值不写键。导出写 <span class="mono">weapons.primary / weapons.secondary</span> 的 <span class="mono">type</span> + <span class="mono">stats</span> 覆盖；两槽都是缺省（标准主炮 + 无副武器）时不写 <span class="mono">weapons</span> 键。<b>主武器与底盘固化</b>：这里选定的类型即该车固定主武器，局内不再换装。</div>
     </div>
 
     <!-- 车库武器固化 · 第二批（2026-12-25 §4.225）：阵营可用性 availability -->
@@ -494,6 +495,7 @@
 <script src="js/tank_presets.js"></script>
 <script src="js/tank_listio.js"></script>
 <script src="js/tank_schema.js"></script>
+<script src="js/tank_weapons.js"></script>
 <script src="designer.js"></script>
 </body>
 </html>

@@ -26,7 +26,7 @@
 | **激光**（蓄能/射击/伤害/掩体阻断/炮塔转速/车体冻结） | [蓄能激光](./boss/laser.md)（§6 末条 + §8.1 + §8.2） | §7.1（乘数方案，**已废弃** → [沿革](./boss/changelog.md#laser-turn-乘数方案已废弃)） |
 | **召唤**（分波次/时间兜底/兜底池/小兵机动锚定） | [召唤与小兵](./boss/summons.md)（§6 首条 + §7.2 + §9） | — |
 | **随机技能**（`assignBossSkills`） | [行为与弱点 · Boss 随机技能](./boss/behavior.md#boss-随机技能)（§4） | — |
-| **随机武备**（`pickBossArmament`）+ **进场简报** | [行为与弱点 · Boss 随机武备](./boss/behavior.md#boss-随机武备)（§4；参数唯一口径 `RULES.boss.armament`） | [卡牌规范 · 机制卡与武器 effect](./cards/weapon-cards.md#boss-随机武备)（卡池侧） |
+| **随机武备**（`pickBossPrimaryType` + `pickBossArmament`）+ **进场简报** | [行为与弱点 · Boss 随机武备](./boss/behavior.md#boss-随机武备)（§4；参数唯一口径 `RULES.boss.armament`） | [卡牌规范 · 机制卡与武器 effect](./cards/weapon-cards.md#boss-随机武备)（卡池侧） |
 | **弱点命中**（`RULES.boss.weakspot`） | [行为与弱点 · 弱点命中增益](./boss/behavior.md#弱点命中增益)（§4） | — |
 | **战利品奖励链** | [行为与弱点 · 战利品奖励链](./boss/behavior.md#boss-战利品奖励链)（§4） | §9 的卡池过滤沿革（已推翻） |
 | **受击反馈 / 开场行动 / 残血减速** | [行为与弱点 · 开场行动与受击反馈](./boss/behavior.md#开场行动与受击反馈)（§6 第 2~4 条） | — |

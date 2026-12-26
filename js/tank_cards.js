@@ -331,6 +331,9 @@ function validateCardEffect(ef, path) {
       break;
     case 'weapon':
       if (!ef.action || (ef.action !== 'install' && ef.action !== 'upgrade')) errs.push(`${p}: action 应为 install/upgrade`);
+      // 序 8 ⑤（2026-12-26 §4.232，用户 2026-10-29 裁定「主武器与底盘固化」）：主武器安装效果
+      //   一律非法——主武器随底盘固定，局内不再换装；四张安装卡 JSON 已下架，此处防回潮。
+      if (ef.slot === 'primary' && ef.action === 'install') errs.push(`${p}: 主武器安装卡已下架（主武器与底盘固化，2026-10-29 裁定）`);
       if (ef.slot !== undefined && !WEAPON_SLOTS.includes(ef.slot)) errs.push(`${p}: slot 非法 ${ef.slot}`);
       if (ef.weaponType && !ALL_WEAPON_TYPES.includes(ef.weaponType)) errs.push(`${p}: weaponType 非法 ${ef.weaponType}`);
       if (ef.statOverrides && (typeof ef.statOverrides !== 'object' || Array.isArray(ef.statOverrides))) errs.push(`${p}: statOverrides 应为对象`);
@@ -430,7 +433,7 @@ function validateCardSet(cards) {
 // ---------- 应用效果 ----------
 
 // 武器缺省表惰性取值（浏览器 = tank_weapons.js 先行加载的全局；Node = require 兜底）。
-// #J2（2026-09-30）：抽成共用解析器，供**主武器**换装重置基线与副武器安装共用，
+// #J2（2026-09-30）：抽成共用解析器，供主武器直接装型（installPrimaryWeapon）重置基线与副武器安装共用，
 // 避免两处各自实现一遍依赖解析（tank_cards 位于 tank_weapons 之前，必须惰性）。
 function _weaponDefaultsResolver() {
   let getWD = (typeof getWeaponDefaults === 'function') ? getWeaponDefaults : null;
@@ -479,6 +482,10 @@ function applyCardEffects(tank, card, ctx) {
 
   const applied = [];
   for (const ef of card.effects) {
+    // 序 8 ⑤（2026-12-26 §4.232，用户 2026-10-29 裁定「主武器与底盘固化」）：主武器安装效果
+    //   **一律不施加**——四张主武器安装卡 JSON 已下架；此处是防回潮闸门（手工构造 / 外部注入的
+    //   安装效果同样无效，不写 cardEffects、不计入已施加）。Boss 随机武备走 `installPrimaryWeapon`。
+    if (ef && ef.type === 'weapon' && (ef.slot || 'secondary') === 'primary' && ef.action === 'install') continue;
     if (ef.type === 'modifier') {
       addModifier(tank, { stat: ef.stat, mode: ef.mode, value: ef.value, source: 'card:' + card.id, scope: 'run' });   // 卡牌=单局（run 结束清除）
       applied.push(ef);
@@ -500,27 +507,9 @@ function applyCardEffects(tank, card, ctx) {
         const action = ef.action;
         if (slot === 'primary') {
           if (!tank.weapons.primary) tank.weapons.primary = { type: 'standard', stats: {} };
-          if (action === 'install') {
-            // #J2（2026-09-30 用户反馈「获得电磁炮后再获得其他主炮，会继承可穿透弹药特性」）：
-            //   **换型安装必须重置 stats 基线**。旧实现 `Object.assign({}, 旧 stats, overrides)`
-            //   把旧武器的专有键一并带进新武器 —— 最典型的是 railgun 的 `pierce`/`pierceDmgMul`
-            //   （js/tank_fire.js firePrimaryShell 据此赋予弹体贯穿能力），于是装上任何其他主炮
-            //   后仍能贯穿两辆坦克。同型安装走原合并语义（幂等，不丢 tanks/*.json 自定义数值）。
-            const prevType = tank.weapons.primary.type;
-            if (wType && wType !== prevType){
-              const getWD = _weaponDefaultsResolver();
-              tank.weapons.primary.stats = getWD ? getWD('primary', wType) : {};
-              tank._dbState = null;   // 双管/弹夹等旧型专有状态一并复位
-              tank._clipState = null;
-            }
-            if (wType) tank.weapons.primary.type = wType;
-            if (ef.statOverrides && typeof ef.statOverrides === 'object') {
-              tank.weapons.primary.stats = Object.assign({}, tank.weapons.primary.stats || {}, ef.statOverrides);
-            }
-            tank.weapons.primary._spec = null;
-            tank._dbState = null;   // 2026-09-15 W4：主武器换装后双管状态重置
-            tank._clipState = null; // #G（2026-09-21）：主武器换装后弹夹状态重置
-          } else if (action === 'upgrade') {
+          // 序 8 ⑤（2026-12-26 §4.232）：主武器安装分支已删——安装效果在函数入口即被跳过
+          //   （主武器与底盘固化）。换型重置基线的 #J2 语义改由 `installPrimaryWeapon` 承担。
+          if (action === 'upgrade') {
             // upgrade：仅当 weapons.primary.type===wType 时合并 statOverrides 并清缓存
             if (wType && tank.weapons.primary.type === wType && ef.statOverrides && typeof ef.statOverrides === 'object') {
               tank.weapons.primary.stats = mergeStatOverrides(tank.weapons.primary.stats, ef.statOverrides);
@@ -720,7 +709,8 @@ function computeAmmoConfig(shooter, ammoKey) {
 // ---------- 武器/能力资格过滤 (#A23) ----------
 
 // #U44（2026-10-19）：该卡是否为「可以换回来」的卡——安装类 weapon 卡与 ability 基础卡。
-//   · weapon install：换回旧武器是合法构筑操作（其资格由当前 weapons.*.type 动态判定）。
+//   · weapon install（序 8 ⑤ §4.232 起仅剩副武器——主武器安装卡已下架）：换回旧副武器是合法
+//     构筑操作（其资格由当前 weapons.secondary.type 动态判定）。
 //   · ability 基础卡（无 requiresAbility）：重复获得无意义的是「已持有该技能」，
 //     而「曾经有过、现在没有」应允许再拿（其资格由 owned.abilities 动态判定）。
 //   · ability 升级卡（requiresAbility）与 weapon upgrade 仍按 maxStacks 截断（叠加有上限）。
@@ -739,7 +729,7 @@ function _isSwapBackCard(card) {
 //   secondaryWeapon: string, cards?: { [id]: count } }；
 //   缺 primaryWeapon 时当 'standard'，缺 secondaryWeapon 时当 undefined。
 // 规则：
-//   - weapon 效果 action install: primary → eligible if (owned.primaryWeapon||'standard') !== weaponType；
+//   - weapon 效果 action install: primary → **恒 ineligible**（序 8 ⑤ §4.232 主武器与底盘固化）；
 //     secondary → eligible if owned.secondaryWeapon !== weaponType（#B8：非同型=替换资格，none=正常安装，
 //     同型重复=拒绝）；
 //     action upgrade: primary → eligible if (owned.primaryWeapon||'standard') === weaponType；
@@ -781,7 +771,8 @@ function cardEligible(card, owned) {
       if (slot === 'secondary' && (!action || !wType)) return false;
       if (slot === 'primary' && wType && action) {
         if (action === 'install') {
-          if (primaryW === wType) return false;
+          // 序 8 ⑤（2026-12-26 §4.232）：主武器安装卡恒不合格（主武器与底盘固化，局内不换装）。
+          return false;
         } else if (action === 'upgrade') {
           if (primaryW !== wType) return false;
         }
@@ -1061,17 +1052,8 @@ function drawCardChoices(pool, n, optsOrRng) {
         ef && ef.type === 'ability' && !ownedAbils.includes(ef.key)));
     }
   }
-  // #U27（2026-10-17 用户反馈「电磁炮卡牌在 Boss 战中很难刷出来」）：
-  //   Boss 追加轮必含 1 张**主武器安装卡**（opts.guaranteePrimaryInstall）——主武器只有
-  //   4 张安装卡（全 epic），普通权重抽样下每轮期望出现 0.3 张，实测模拟 3 轮 0/3、
-  //   6 轮 1/6（17%），玩家整个 Boss 链都摸不到换炮机会。装配优先级：主武器安装 >
-  //   副武器安装（既有装备保底）> 弹种升级——「换炮」是构筑核心，应稳定可获取。
-  //   已持有该型（cardEligible 已滤）或池内无货时静默跳过，不破坏抽取。
-  const forcePrimary = !!(optsOrRng && typeof optsOrRng === 'object' && optsOrRng.guaranteePrimaryInstall);
-  if (forcePrimary) {
-    if(picked.length < count) pickRandomWhere(c => (c.effects || []).some(ef =>
-      ef && ef.type === 'weapon' && (ef.slot || 'secondary') === 'primary' && ef.action === 'install'));
-  }
+  // #U27（2026-10-17）曾有「Boss 追加轮必含 1 张主武器安装卡」（opts.guaranteePrimaryInstall）——
+  //   序 8 ⑤（2026-12-26 §4.232）主武器安装卡下架后，该保底**连同选项一并移除**（主武器与底盘固化）。
   // #U28（2026-10-17 同反馈）：Boss 追加轮必含 1 张**副武器安装卡**——与主武器同理由。
   //   仅在玩家尚未安装副武器时保底（已装则升级卡照常走权重抽样）。
   const forceSecondary = !!(optsOrRng && typeof optsOrRng === 'object' && optsOrRng.guaranteeSecondaryInstall);
@@ -1195,13 +1177,56 @@ function nodeKindRarityWeights(kind, rewardCfg) {
 //   主/副武器安装卡与升级卡对它完全不可见（用户反馈「boss 似乎还不会随机到这些武器和升级」）。
 //
 // 选取规则（cfg = RULES.boss.armament）：
-//   ① 主武器：以 primaryChance 掷骰，从池内 `slot=primary && action=install` 随机取 1 张；
+//   ① 主武器：**不经卡牌**——由 `pickBossPrimaryType` 按 primaryChance 掷骰直接选型（序 8 ⑤
+//      §4.232：主武器安装卡下架后保持 Boss 随机主炮的既有表现），型别经 opts.primaryType 传入；
 //   ② 副武器：以 secondaryChance 掷骰，从 `slot=secondary && action=install` 随机取 1 张；
 //      `turret`/`missile_wire` 等无安装卡的型别天然不会被选中（池内没有它们的安装卡）。
 //   ③ 升级卡：对**已选中的主/副武器类型**，从 `action=upgrade && weaponType 匹配` 里随机取，
 //      最多 upgradeMax 张；每张的抽取概率 = upgradeChance + bossNumber × upgradeChancePerBoss
 //      （逐张独立掷骰，已被选中的卡不再重复）。
 //   任何一步池内无货都静默跳过，不抛错、不破坏其余步骤。
+// ---------- 序 8 ⑤（2026-12-26 §4.232）：Boss 主武器直接选型 / 装型 ----------
+// 背景：用户 2026-10-29 裁定「主武器与底盘固化（取消局内换装卡）」⇒ 四张主武器安装卡下架。
+//   但 #U39 的 Boss 随机武备（用户反馈「boss 似乎还不会随机到这些武器和升级」）是既有表现，
+//   不能随卡牌下架而消失 ⇒ Boss 主武器改为**直接选型**（不经卡牌通道），升级卡仍走卡池。
+
+/**
+ * Boss 主武器随机选型（纯函数）。候选 = `WEAPON_PRIMARY_TYPES` 去掉 `standard`
+ * （standard = 出厂主炮，等价于「不换」）；`RULES.boss.armament.primaryChance` 掷骰未命中
+ * 或 armament 关闭时返回 null（调用方保持出厂主武器）。
+ * @param {any} [opts] 可选 { rng }：rng 缺省 Math.random
+ * @returns {string|null} 主武器型别或 null
+ */
+function pickBossPrimaryType(opts) {
+  const o = opts || {};
+  const cfg = (typeof RULES !== 'undefined' && RULES.boss && RULES.boss.armament) || {};
+  if (cfg.enabled === false) return null;
+  const r = (typeof o.rng === 'function') ? o.rng : Math.random;
+  const pChance = (typeof cfg.primaryChance === 'number') ? cfg.primaryChance : 0.9;
+  if (r() >= pChance) return null;
+  const types = WEAPON_PRIMARY_TYPES.filter(t => t !== 'standard');
+  return types[Math.floor(r() * types.length)];
+}
+
+/**
+ * 主武器直接装型（不经卡牌）：换型**重置 stats 基线**并复位双管 / 弹夹状态。
+ * #J2（2026-09-30）：旧实现把旧武器的专有键（如 railgun 的 `pierce` / `pierceDmgMul`）
+ * 一并带进新武器，装上任何其他主炮后仍能贯穿两辆坦克 ⇒ 此处**整份替换**为该型缺省表的浅拷贝
+ * （`getWeaponDefaults` 返回的是共享缺省对象，必须拷贝，否则 Boss 调校会污染全局缺省）。
+ * @param {any} tank 目标坦克 / Boss 实体
+ * @param {string} type 主武器型别（必须在 `WEAPON_PRIMARY_TYPES` 内）
+ * @returns {boolean} 是否装上
+ */
+function installPrimaryWeapon(tank, type) {
+  if (!tank || typeof type !== 'string' || !WEAPON_PRIMARY_TYPES.includes(type)) return false;
+  const getWD = _weaponDefaultsResolver();
+  if (!tank.weapons) tank.weapons = {};
+  tank.weapons.primary = { type: type, stats: Object.assign({}, getWD ? getWD('primary', type) : {}) };
+  tank._dbState = null;
+  tank._clipState = null;
+  return true;
+}
+
 function pickBossArmament(pool, opts) {
   const o = opts || {};
   const cfg = (typeof RULES !== 'undefined' && RULES.boss && RULES.boss.armament) || {};
@@ -1215,17 +1240,12 @@ function pickBossArmament(pool, opts) {
     return ef ? { slot: ef.slot || 'secondary', weaponType: ef.weaponType, action: ef.action } : null;
   };
   const out = [];
-  const owned = { primary: null, secondary: null };
+  const owned = { primary: (typeof o.primaryType === 'string' && o.primaryType) ? o.primaryType : null, secondary: null };
 
   // ① 主武器安装
-  const pChance = (typeof cfg.primaryChance === 'number') ? cfg.primaryChance : 0.9;
-  if (r() < pChance) {
-    const card = pickFrom(all.filter(c => {
-      const w = weaponOf(c);
-      return w && w.slot === 'primary' && w.action === 'install' && w.weaponType;
-    }));
-    if (card) { out.push(card); owned.primary = weaponOf(card).weaponType; }
-  }
+  // ① 主武器：不再从卡池取安装卡（序 8 ⑤ §4.232 主武器安装卡已下架）——型别由 `pickBossPrimaryType`
+  //    直接选出、经 `installPrimaryWeapon` 装上，调用方经 opts.primaryType 传入；未传 = 保持出厂
+  //    主武器（owned.primary = null ⇒ ③ 不会给主武器挂升级卡）。
   // ② 副武器安装
   const sChance = (typeof cfg.secondaryChance === 'number') ? cfg.secondaryChance : 0.7;
   if (r() < sChance) {
@@ -1312,6 +1332,8 @@ if (typeof module !== 'undefined' && module.exports) {
     // M3-C（2026-11-02）：节点类型 → 结算稀有度权重（纯函数；关闭态返回 null）
     nodeKindRarityWeights,
     pickBossArmament,
+    pickBossPrimaryType,
+    installPrimaryWeapon,
     isAmmoUpgradeCard,
     // 2026-10-23：被动技能卡（passive skill）分类与被动技能槽（坦克属性，默认 2 格、不可升级增减）
     PASSIVE_SKILL_INNATE_KEYS,

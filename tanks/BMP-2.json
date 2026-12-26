@@ -1,0 +1,155 @@
+{
+  "id": "BMP-2",
+  "class": "light",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "autocannon",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "agl",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 2,
+  "traverseLimit": 180,
+  "maxSpeed": 150,
+  "turnRate": 2.8,
+  "turretTurnRate": 3.2,
+  "weight": 14,
+  "enginePower": 250,
+  "hp": 60,
+  "penetration": 110,
+  "damage": 45,
+  "reload": 1.6,
+  "shellSpeed": 1300,
+  "heightClass": "light",
+  "trackWidth": 5,
+  "trackOffset": 0,
+  "spreadMult": 1.1,
+  "aimSpeed": 2.4,
+  "texture": "paint_soviet",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 75,
+    "width": 7,
+    "muzzle": "single",
+    "evac": {
+      "style": "none",
+      "pos": 0
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 0
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 16
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        28,
+        -6
+      ],
+      [
+        18,
+        -12
+      ],
+      [
+        -28,
+        -12
+      ],
+      [
+        -28,
+        12
+      ],
+      [
+        18,
+        12
+      ],
+      [
+        28,
+        6
+      ]
+    ],
+    "faces": [
+      "front",
+      "side",
+      "rear",
+      "side",
+      "front",
+      "front"
+    ],
+    "armor": {
+      "front": 40,
+      "side": 25,
+      "rear": 15
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        11,
+        -7
+      ],
+      [
+        -2,
+        -10
+      ],
+      [
+        -11,
+        -8
+      ],
+      [
+        -11,
+        8
+      ],
+      [
+        -2,
+        10
+      ],
+      [
+        11,
+        7
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 55,
+      "side": 35,
+      "rear": 15
+    },
+    "pivot": {
+      "dx": 2,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 0,
+      "dy": 0
+    }
+  }
+}

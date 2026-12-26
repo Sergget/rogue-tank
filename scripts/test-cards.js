@@ -696,39 +696,38 @@ ok(cardsMod.CARD_TAGS === undefined, '#16（2026-10-20）：CARD_TAGS 已随 tag
 // 用户反馈：「获得电磁炮后再获得其他主炮，似乎会继承可穿透弹药的特性」。
 // 根因：install 用 `Object.assign({}, 旧 stats, overrides)` 合并，railgun 的
 // `pierce`/`pierceDmgMul`（js/tank_fire.js firePrimaryShell 据此赋予弹体贯穿）被带进新武器。
+// 序 8 ⑤（2026-12-26 §4.232）：主武器安装卡下架后，卡牌通道不再换主武器；换型语义由
+// `installPrimaryWeapon`（Boss 随机武备）承担，本段改测该直接装型通道 + 主武器升级卡的合并语义。
 {
-  // 复用文件顶部已 require 的 model（块内重复声明同名 const 会触发 tsc TS2300 重复标识符）
-  const mkPrimaryInstall = (id, wType, overrides) => ({
-    id: id, name: id, rarity: 'epic', maxStacks: 1,
-    effects: [Object.assign({ type: 'weapon', action: 'install', slot: 'primary', weaponType: wType }, overrides ? { statOverrides: overrides } : {})]
-  });
-
   const t = model.makeTank({ team: 'player' });
-  cardsMod.applyCardEffects(t, mkPrimaryInstall('p_railgun', 'railgun'));
-  ok(t.weapons.primary.type === 'railgun' && t.weapons.primary.stats.pierce === 1,
-    `#J2: 装上 railgun 后带 pierce=${t.weapons.primary.stats.pierce}（贯穿能力生效）`);
+  ok(cardsMod.installPrimaryWeapon(t, 'railgun') === true
+    && t.weapons.primary.type === 'railgun' && t.weapons.primary.stats.pierce === 1,
+    `#J2: 直接装上 railgun 后带 pierce=${t.weapons.primary.stats.pierce}（贯穿能力生效）`);
 
   // 换装成普通标准炮 —— 不得继承 pierce/pierceDmgMul
-  cardsMod.applyCardEffects(t, mkPrimaryInstall('p_standard', 'standard'));
+  cardsMod.installPrimaryWeapon(t, 'standard');
   ok(t.weapons.primary.type === 'standard', '#J2: 主武器换装为 standard');
   ok(t.weapons.primary.stats.pierce === undefined,
     `#J2: 换装后**不继承** pierce（实际 ${t.weapons.primary.stats.pierce}）——旧实现的缺陷已修`);
   ok(t.weapons.primary.stats.pierceDmgMul === undefined,
     `#J2: 换装后**不继承** pierceDmgMul（实际 ${t.weapons.primary.stats.pierceDmgMul}）`);
 
-  // 换装成双联火炮 —— 旧弹夹/贯穿键都不得残留，且新类型自己的键写入正确
-  cardsMod.applyCardEffects(t, mkPrimaryInstall('p_db', 'double_barrel', { count: 2 }));
+  // 换装成双联火炮 —— 旧弹夹/贯穿键都不得残留，且新类型自己的缺省键写入正确
+  cardsMod.installPrimaryWeapon(t, 'double_barrel');
   ok(t.weapons.primary.type === 'double_barrel' && t.weapons.primary.stats.count === 2,
-    `#J2: 换装双联火炮并应用卡牌覆写（count=${t.weapons.primary.stats.count}）`);
+    `#J2: 换装双联火炮并带缺省 count（count=${t.weapons.primary.stats.count}）`);
   ok(t.weapons.primary.stats.pierce === undefined && t.weapons.primary.stats.pierceDmgMul === undefined,
     '#J2: 换装双联后仍无任何 pierce 残留键');
 
-  // 同型安装保持幂等合并语义（不重置 tanks/*.json 自定义数值）
+  // 升级卡仍可给「已装主武器」叠加覆写（同型合并语义不变）
   const t2 = model.makeTank({ team: 'player' });
-  cardsMod.applyCardEffects(t2, mkPrimaryInstall('p_c1', 'autocannon', { heatPerShot: 99 }));
-  cardsMod.applyCardEffects(t2, mkPrimaryInstall('p_c2', 'autocannon', { fxScale: 0.42 }));
+  cardsMod.installPrimaryWeapon(t2, 'autocannon');
+  cardsMod.applyCardEffects(t2, { id: 'p_u1', name: 'p_u1', rarity: 'epic', maxStacks: 1,
+    effects: [{ type: 'weapon', action: 'upgrade', slot: 'primary', weaponType: 'autocannon', statOverrides: { heatPerShot: 99 } }] });
+  cardsMod.applyCardEffects(t2, { id: 'p_u2', name: 'p_u2', rarity: 'epic', maxStacks: 1,
+    effects: [{ type: 'weapon', action: 'upgrade', slot: 'primary', weaponType: 'autocannon', statOverrides: { fxScale: 0.42 } }] });
   ok(t2.weapons.primary.stats.heatPerShot === 99 && t2.weapons.primary.stats.fxScale === 0.42,
-    `#J2: 同型重复安装为合并语义，两张卡的覆写都保留（heat=${t2.weapons.primary.stats.heatPerShot} fx=${t2.weapons.primary.stats.fxScale}）`);
+    `#J2: 主武器升级卡仍为合并语义，两张卡的覆写都保留（heat=${t2.weapons.primary.stats.heatPerShot} fx=${t2.weapons.primary.stats.fxScale}）`);
 }
 
 // ===== #C3（2026-09-17）→ #D5（2026-09-19 用户反馈「弹种升级速度太快」改概率触发）=====
@@ -978,36 +977,45 @@ ok(cardsMod.CARD_TAGS === undefined, '#16（2026-10-20）：CARD_TAGS 已随 tag
   ok(A && A.primaryChance !== undefined && A.upgradeMax !== undefined,
     `#U39 RULES.boss.armament 配置就位（primaryChance=${A.primaryChance} upgradeMax=${A.upgradeMax}）`);
 
-  // ① 每次调用都产出「主武器安装卡在前、副武器安装卡次之」的顺序，且升级卡只挂在已选型上
-  const arm1 = cardsMod.pickBossArmament(allCards, { rng: createRNG(11), bossNumber: 0 });
+  // ① 主武器走直接选型（序 8 ⑤ §4.232：安装卡已下架）；卡只含副武器安装卡 + 已选型的升级卡
+  const arm1 = cardsMod.pickBossArmament(allCards, { rng: () => 0.1, bossNumber: 0, primaryType: 'railgun' });
   const wOf = (c) => (c.effects || []).find(e => e && e.type === 'weapon') || {};
   ok(Array.isArray(arm1) && arm1.length >= 1, `#U39 抽到武备（${arm1.length} 张）`);
   const installs = arm1.filter(c => wOf(c).action === 'install');
   const upgrades = arm1.filter(c => wOf(c).action === 'upgrade');
-  ok(installs.every(c => ['primary', 'secondary'].includes(wOf(c).slot)),
-    '#U39 安装卡只取 primary/secondary 两槽');
+  ok(installs.every(c => wOf(c).slot === 'secondary'),
+    '#U39 安装卡只取副武器槽（主武器安装卡已下架）');
+  ok(!arm1.some(c => wOf(c).slot === 'primary' && wOf(c).action === 'install'),
+    '负向：武备里不得出现主武器安装卡');
   const ownedTypes = new Set(installs.map(c => wOf(c).weaponType));
+  ownedTypes.add('railgun');
   ok(upgrades.every(c => ownedTypes.has(wOf(c).weaponType)),
     `#U39 升级卡只挂在已选中的武器型上（已装 ${[...ownedTypes].join('/') || '无'}）`);
   ok(upgrades.length <= (A.upgradeMax || 2), `#U39 升级卡张数 ≤ upgradeMax（${upgrades.length}）`);
 
-  // ② 统计口径：多次抽样必须同时覆盖到主武器与副武器安装卡，且升级卡确实会出现
-  let nPrimary = 0, nSecondary = 0, nUpgrade = 0, nTurret = 0, nWire = 0;
+  // ② 统计口径：多次抽样必须同时覆盖到主武器直接选型与副武器安装卡，且升级卡确实会出现
+  let nPrimary = 0, nSecondary = 0, nUpgrade = 0, nTurret = 0, nWire = 0, sawPrimaryInstall = false;
   const seenPrimaryTypes = new Set(), seenSecondaryTypes = new Set();
   const ROUNDS = 300;
   for (let seed = 1; seed <= ROUNDS; seed++) {
-    for (const c of cardsMod.pickBossArmament(allCards, { rng: createRNG(seed), bossNumber: 3 })) {
+    const pType = cardsMod.pickBossPrimaryType({ rng: createRNG(seed) });
+    if (pType) { nPrimary++; seenPrimaryTypes.add(pType); }
+    for (const c of cardsMod.pickBossArmament(allCards, { rng: createRNG(seed), bossNumber: 3, primaryType: pType })) {
       const w = wOf(c);
-      if (w.action === 'install' && w.slot === 'primary') { nPrimary++; seenPrimaryTypes.add(w.weaponType); }
+      if (w.action === 'install' && w.slot === 'primary') sawPrimaryInstall = true;
       if (w.action === 'install' && w.slot === 'secondary') { nSecondary++; seenSecondaryTypes.add(w.weaponType); }
       if (w.action === 'upgrade') nUpgrade++;
       if (w.weaponType === 'turret') nTurret++;
       if (w.weaponType === 'missile_wire') nWire++;
     }
   }
-  ok(nPrimary > 0 && nSecondary > 0, `#U39 ${ROUNDS} 轮内主武器 ${nPrimary} 次 / 副武器 ${nSecondary} 次都被随机到`);
+  ok(nPrimary > 0 && nSecondary > 0, `#U39 ${ROUNDS} 轮内主武器直接选型 ${nPrimary} 次 / 副武器 ${nSecondary} 次都被随机到`);
+  ok(!sawPrimaryInstall, '负向：300 轮武备里没有主武器安装卡');
   ok(nUpgrade > 0, `#U39 ${ROUNDS} 轮内升级卡被随机到 ${nUpgrade} 次（不再是 0）`);
-  ok(seenPrimaryTypes.size >= 3, `#U39 主武器型别覆盖 ${seenPrimaryTypes.size} 种（≥3，不只是标准炮）`);
+  ok(seenPrimaryTypes.size >= 3 && !seenPrimaryTypes.has('standard'),
+    `#U39 主武器型别覆盖 ${seenPrimaryTypes.size} 种（≥3，不只是标准炮；不含 standard）`);
+  ok([...seenPrimaryTypes].every(t => cardsMod.WEAPON_PRIMARY_TYPES.includes(t)),
+    '#U39 主武器选型全部落在 WEAPON_PRIMARY_TYPES 内');
   ok(seenSecondaryTypes.size >= 3, `#U39 副武器型别覆盖 ${seenSecondaryTypes.size} 种（≥3）`);
   ok(nTurret > 0, `#U39 副炮塔（此前无安装卡）可被 Boss 随机到（${nTurret} 次）`);
   ok(nWire > 0, `#U39 线导导弹（此前无安装卡）可被 Boss 随机到（${nWire} 次）`);
@@ -1017,6 +1025,8 @@ ok(cardsMod.CARD_TAGS === undefined, '#16（2026-10-20）：CARD_TAGS 已随 tag
   A.enabled = false;
   ok(cardsMod.pickBossArmament(allCards, { rng: createRNG(1) }).length === 0,
     '#U39 armament.enabled=false 时恒返回空（可一键关闭）');
+  ok(cardsMod.pickBossPrimaryType({ rng: createRNG(1) }) === null,
+    '#U39 armament.enabled=false 时主武器也不换（返回 null）');
   A.enabled = savedEnabled;
 
   // ④ 空池/非法输入不抛错
@@ -1024,19 +1034,40 @@ ok(cardsMod.CARD_TAGS === undefined, '#16（2026-10-20）：CARD_TAGS 已随 tag
     '#U39 空池返回空数组（不抛错）');
   ok(cardsMod.pickBossArmament(null, {}).length === 0, '#U39 pool=null 安全返回空');
 
-  // ⑤ 施加层：applyCardEffects 与玩家同一语义通道（安装写 weapons、升级合并同型 stats）
+  // ⑤ 施加层：主武器直接装型（不经卡牌）+ 升级卡仍走 applyCardEffects（升级仅同型合并）
   const BD = require('../js/tank_weapons.js');
   const bTank = model.makeTank({ id: 'bossU39', team: 'enemy' });
-  const pInstall = allCards.find(c => c.id === 'weapon_primary_railgun');
   const pUp = allCards.find(c => c.id === 'weapon_primary_railgun_upgrade');
-  cardsMod.applyCardEffects(bTank, pInstall);
-  ok(bTank.weapons.primary.type === 'railgun' && bTank.weapons.primary.stats.pierce === 1,
-    '#U39 Boss 装上电磁炮（weapons.primary.type=railgun + pierce）');
+  ok(cardsMod.installPrimaryWeapon(bTank, 'railgun') === true
+    && bTank.weapons.primary.type === 'railgun' && bTank.weapons.primary.stats.pierce === 1,
+    '#U39 Boss 直接装上电磁炮（weapons.primary.type=railgun + pierce）');
+  ok(bTank.weapons.primary.stats !== BD.getWeaponDefaults('primary', 'railgun'),
+    '#U39 直接装型写的是缺省表的浅拷贝（不是共享对象）');
   cardsMod.applyCardEffects(bTank, pUp);
   ok(bTank.weapons.primary.stats.reloadMult === 1.7 && bTank.weapons.primary.stats.shellSpeedMult === 3.0,
     '#U39 Boss 的轨道炮升级卡生效（reloadMult 1.7 / shellSpeedMult 3.0）');
-  const specB = BD.getWeaponDefaults('primary', 'railgun');
-  ok(specB && specB.pierce === 1, '#U39 WEAPON_DEFAULTS.primary.railgun 基线未被 Boss 应用污染');
+  // Boss 调校（applyBossWeaponTuning）会直接写 stats.maxRange —— 不得污染全局缺省表
+  cardsMod.installPrimaryWeapon(bTank, 'autocannon');
+  bTank.weapons.primary.stats.maxRange = 1200;
+  ok(BD.getWeaponDefaults('primary', 'autocannon').maxRange === 900,
+    '#U39 WEAPON_DEFAULTS.primary.autocannon 基线未被 Boss 应用污染（maxRange 仍 900）');
+  // #J2：换型重置基线——装过电磁炮后再装双联，不得继承 pierce / pierceDmgMul
+  cardsMod.installPrimaryWeapon(bTank, 'double_barrel');
+  ok(bTank.weapons.primary.type === 'double_barrel'
+    && bTank.weapons.primary.stats.pierce === undefined && bTank.weapons.primary.stats.pierceDmgMul === undefined,
+    '#J2 直接换型不继承旧武器专有键（railgun pierce → double_barrel 无 pierce）');
+  ok(cardsMod.installPrimaryWeapon(bTank, 'nope') === false && bTank.weapons.primary.type === 'double_barrel',
+    '负向：非法型别不装（保持原主武器）');
+  // 负向（序 8 ⑤ §4.232）：主武器安装效果一律不施加、恒不合格、入库校验拒绝
+  const synth = { id: 'x_primary_install', name: 'x', rarity: 'epic', maxStacks: 1,
+    effects: [{ type: 'weapon', action: 'install', slot: 'primary', weaponType: 'railgun', statOverrides: { pierce: 1 } }] };
+  const resSynth = cardsMod.applyCardEffects(bTank, synth);
+  ok(resSynth.length === 0 && bTank.weapons.primary.type === 'double_barrel'
+    && !(bTank.cardEffects || []).some(e => e && e.cardId === 'x_primary_install'),
+    '负向：手工构造的主武器安装卡不施加（主武器与底盘固化）');
+  ok(cardsMod.cardEligible(synth, { abilities: [], primaryWeapon: 'standard', secondaryWeapon: 'none', cards: {} }) === false,
+    '负向：主武器安装卡恒不合格（cardEligible=false）');
+  ok(cardsMod.validateCard(synth).length > 0, '负向：主武器安装卡入库校验报错');
 
   // ⑥ 新增卡面全部通过 schema（防止手写 JSON 漏字段）
   const NEW_CARDS = [
@@ -1242,22 +1273,20 @@ ok(cardsMod.CARD_TAGS === undefined, '#16（2026-10-20）：CARD_TAGS 已随 tag
   const shieldCard = mk('u42_shield', [{ type: 'ability', key: 'shield' }]);
   const shieldUp = mk('u42_shield_up', [{ type: 'ability', key: 'shield', requiresAbility: 'shield' }]);
 
-  // ① 抽过双联 → 换成电磁炮 → 双联安装卡重新合格（"换回来"是合法操作）
+  // ① 序 8 ⑤（§4.232）：主武器安装卡已下架——恒不合格、施加为空（主武器与底盘固化）。
+  //    「换回来」语义现仅对副武器安装卡成立（② 之后的技能卡段仍覆盖该语义）。
   const t = model.makeTank({ team: 'player' });
-  cardsMod.applyCardEffects(t, dbInstall);
-  ok(t.weapons.primary.type === 'double_barrel', '#U42 先装上双联火炮');
   const ownedHadDb = { abilities: [], primaryWeapon: 'double_barrel', secondaryWeapon: 'none', cards: { u42_db: 1 } };
-  ok(cardsMod.cardEligible(dbInstall, ownedHadDb) === false, '#U42 仍持双联时安装卡不重复提供（同型=已装）');
   const ownedRail = { abilities: [], primaryWeapon: 'railgun', secondaryWeapon: 'none', cards: { u42_db: 1 } };
-  ok(cardsMod.cardEligible(dbInstall, ownedRail) === true,
-    '#U42 换成电磁炮后，双联安装卡重新合格（旧实现被 maxStacks 永久拉黑）');
-
-  // ② 应用层同样放行（旧实现 applyCardEffects 首行按历史计数直接 return []）
-  cardsMod.applyCardEffects(t, mk('u42_rail', [{ type: 'weapon', action: 'install', slot: 'primary', weaponType: 'railgun' }]));
-  ok(t.weapons.primary.type === 'railgun', '#U42 已换装电磁炮');
-  const back = cardsMod.applyCardEffects(t, dbInstall);
-  ok(back.length > 0 && t.weapons.primary.type === 'double_barrel',
-    '#U42 换回双联火炮成功（applyCardEffects 未被历史计数拦截）');
+  ok(cardsMod.cardEligible(dbInstall, ownedHadDb) === false, '#U42 主武器安装卡恒不合格（同型=已装）');
+  ok(cardsMod.cardEligible(dbInstall, ownedRail) === false,
+    '负向：换成电磁炮后主武器安装卡仍不合格（已下架）');
+  const rDb = cardsMod.applyCardEffects(t, dbInstall);
+  ok(rDb.length === 0 && t.weapons.primary.type === 'standard',
+    '负向：主武器安装效果不施加（仍是标准主炮）');
+  const rRail = cardsMod.applyCardEffects(t, mk('u42_rail', [{ type: 'weapon', action: 'install', slot: 'primary', weaponType: 'railgun' }]));
+  ok(rRail.length === 0 && t.weapons.primary.type === 'standard',
+    '负向：主武器安装效果不施加（电磁炮）');
 
   // ③ 升级卡仍受 maxStacks 约束（叠加有上限，重复无收益）
   cardsMod.applyCardEffects(t, dbUpgrade);

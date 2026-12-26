@@ -308,11 +308,27 @@ function tankIdsForPool(tankList, pool, exclude) {
   return Object.keys(tankList).filter(id => !ex.includes(id) && tankAvailable(tankList[id], pool));
 }
 
+// 设计器**未管理**、但「载入再保存」不得丢的车型字段（序 8 ⑤，2026-12-26 §4.231）。
+//   设计器的 buildExport 是白名单式拼装——不在名单里的键会被静默丢掉。首发 8 台核心档带
+//   `class` / `passiveSlots` / `weapons`，在设计器里改完别的字段点保存就会把它们抹掉。
+//   本函数返回这些键的**深拷贝**，设计器载入时存下、导出时原样回写。
+//   §4.232 起 `weapons` 改由设计器武器面板管理（type + stats + 槽位额外键），不再透传。
+const DESIGNER_PASSTHROUGH_KEYS = ['class', 'passiveSlots'];
+function designerPassthroughForExport(spec) {
+  const out = {};
+  if (!spec || typeof spec !== 'object') return out;
+  for (const k of DESIGNER_PASSTHROUGH_KEYS) {
+    if (spec[k] !== undefined) out[k] = JSON.parse(JSON.stringify(spec[k]));
+  }
+  return out;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     MUZZLES, EVAC, TEXTURES, FIELD_ROWS, AVAILABILITY_KEYS, CONTRACT_FIELDS, validateTank,
     isPoint2, isFiniteNumber,
     normalizeAvailability, availabilityForExport, emptyWeaponAnchors, normalizeWeaponAnchors, weaponAnchorsForExport,
-    tankAvailable, tankIdsForPool
+    tankAvailable, tankIdsForPool,
+    DESIGNER_PASSTHROUGH_KEYS, designerPassthroughForExport
   };
 }

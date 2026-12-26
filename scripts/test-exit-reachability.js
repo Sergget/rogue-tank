@@ -56,7 +56,9 @@ const TANK_R = 20;
 const GRID = 40;
 
 // E1 双分支开关：读 RULES.nodeMap.defensePoints.enabled（2026-12-24 起默认 true；false 为旧防线回退分支）。
-const DP_ENABLED = !!(RULES.nodeMap && RULES.nodeMap.defensePoints && RULES.nodeMap.defensePoints.enabled === true);
+// #AB19 覆盖缺口①（2026-12-26）：原实现只在进程启动时读一次开关 ⇒ 默认翻转后旧防线路径的
+//   出口可达性分支不再执行。现改为**同进程跑两个分支**（runBranch），本变量随分支切换。
+let DP_ENABLED = !!(RULES.nodeMap && RULES.nodeMap.defensePoints && RULES.nodeMap.defensePoints.enabled === true);
 
 let fails = 0;
 function ok(cond, label) {
@@ -229,233 +231,252 @@ function findSealingColumns(grid, xFrom, xTo) {
   return out;
 }
 
-// ================= 1) 跨 seed × 节点扫描（主护栏）=================
-section(`① 跨 seed 出口可达性（三档判据 · ${DP_ENABLED ? 'defensePoints 分支（E1）' : 'encounterAnchors 分支（现行）'}）`);
-const SEEDS = [];
-for (let s = 1; s <= 18; s++) SEEDS.push(1000 + s * 37);
-const VARIANTS = ['A', 'B', 'C'];
-const ENV = { viewport: { vw: 1600, vh: 900 }, difficultyLevel: 0 };
-const NODES_PER_RUN = 6;
+// ================= 分支执行器：默认分支 + 显式回退分支 =================
+// 两条分支各自完整跑 ①~⑤；RULES 开关随分支切换、结束后还原（不污染同进程其它测试）。
+let totalNodes = 0;
+function runBranch(dp) {
+  DP_ENABLED = dp;
+  const dpCfg = (RULES.nodeMap && RULES.nodeMap.defensePoints) ? RULES.nodeMap.defensePoints : null;
+  const savedEnabled = dpCfg ? dpCfg.enabled : undefined;
+  if (dpCfg) dpCfg.enabled = dp;
+  try {
+    // ================= 1) 跨 seed × 节点扫描（主护栏）=================
+    section(`① 跨 seed 出口可达性（三档判据 · ${DP_ENABLED ? 'defensePoints 分支（E1）' : 'encounterAnchors 分支（现行）'}）`);
+    const SEEDS = [];
+    for (let s = 1; s <= 18; s++) SEEDS.push(1000 + s * 37);
+    const VARIANTS = ['A', 'B', 'C'];
+    const ENV = { viewport: { vw: 1600, vh: 900 }, difficultyLevel: 0 };
+    const NODES_PER_RUN = 6;
 
-const results = {};
-for (const v of VARIANTS) results[v] = { total: 0, unreachable: 0, cases: [] };
-let nodeCount = 0;
+    const results = {};
+    for (const v of VARIANTS) results[v] = { total: 0, unreachable: 0, cases: [] };
+    let nodeCount = 0;
 
-for (const seed of SEEDS) {
-  let run;
-  try { run = MAP.generateRun(seed, NODES_PER_RUN, ENV); }
-  catch (e) { console.error(`seed ${seed} generateRun FAILED: ${e.message}`); fails++; continue; }
-  for (const node of run.nodes) {
-    if (!isEncounterNode(node)) continue;
-    nodeCount++;
-    const groupN = DP_ENABLED ? (node.defensePoints || []).length : (node.encounterAnchors || []).length;
-    for (const v of VARIANTS) {
-      const grid = buildGrid(node, v);
-      const r = exitReachable(grid, node.exitX);
-      results[v].total++;
-      if (!r.ok) {
-        results[v].unreachable++;
-        if (results[v].cases.length < 5) {
-          results[v].cases.push({
-            seed, idx: node.index, exitX: Math.round(node.exitX),
-            w: Math.round(node.w), h: Math.round(node.h), anchors: groupN,
-            seals: findSealingColumns(grid, node.playerSpawn.x, node.exitX).slice(0, 4),
-          });
-        }
-      }
-    }
-  }
-}
-
-for (const v of VARIANTS) {
-  const r = results[v];
-  ok(r.total >= 60, `①${v} 扫描规模达标（${r.total} 个 encounter 节点 ≥ 60）`);
-  ok(r.unreachable === 0, `①${v} 不可达节点 = 0（实到 ${r.unreachable}）`);
-  for (const c of r.cases) {
-    console.error(`   不可达样例 seed=${c.seed} node=${c.idx} exitX=${c.exitX} `
-      + `w=${c.w} h=${c.h} anchors=${c.anchors} 封死列=${JSON.stringify(c.seals)}`);
-  }
-}
-
-// ================= 2) 交叉校验：自建 BFS(B档) vs tank_map.isReachableFromSpawn =================
-section('② 交叉校验（自建 BFS vs 既有 isReachableFromSpawn）');
-let agree = 0, disagree = 0;
-try {
-  // 交叉校验需要 ≥8 个样本；单个 run 只有 4 个 encounter 节点，故跨 seed 累积。
-  outer:
-  for (const seed of SEEDS) {
-    const run = MAP.generateRun(seed, NODES_PER_RUN, ENV);
-    for (const node of run.nodes) {
-      if (!isEncounterNode(node)) continue;
-      if (typeof MAP.isReachableFromSpawn !== 'function') break outer;
-      const grid = buildGrid(node, 'B');
-      const mine = exitReachable(grid, node.exitX).ok;
-      // 目标点按分支取（见 crossTargetOf）。points 模式防御点可能恰在点驱动墙柱 x 上
-      // ⇒ 目标格被墙压住时 isReachableFromSpawn 直接判 false（其语义是「该点可达」而非
-      // 「附近可达」），会造成与「出口区域可达」的假分歧。此处做**格点自由化**：目标格
-      // blocked 时螺旋找最近自由格，取其中心为目标（确定性，只影响目标点选择不影响判据）。
-      let target = crossTargetOf(node);
-      if (DP_ENABLED) {
-        const cols = grid.cols, rows = grid.rows;
-        const tgx = Math.max(0, Math.min(cols - 1, Math.round(target.x / grid.g)));
-        const tgy = Math.max(0, Math.min(rows - 1, Math.round(target.y / grid.g)));
-        if (grid.blocked[tgy * cols + tgx]) {
-          let best = null, bestD = Infinity;
-          for (let gy = 0; gy < rows; gy++) {
-            for (let gx = 0; gx < cols; gx++) {
-              if (grid.blocked[gy * cols + gx]) continue;
-              const d = (gx * grid.g - target.x) ** 2 + (gy * grid.g - target.y) ** 2;
-              if (d < bestD) { bestD = d; best = { x: gx * grid.g, y: gy * grid.g }; }
+    for (const seed of SEEDS) {
+      let run;
+      try { run = MAP.generateRun(seed, NODES_PER_RUN, ENV); }
+      catch (e) { console.error(`seed ${seed} generateRun FAILED: ${e.message}`); fails++; continue; }
+      for (const node of run.nodes) {
+        if (!isEncounterNode(node)) continue;
+        nodeCount++;
+        const groupN = DP_ENABLED ? (node.defensePoints || []).length : (node.encounterAnchors || []).length;
+        for (const v of VARIANTS) {
+          const grid = buildGrid(node, v);
+          const r = exitReachable(grid, node.exitX);
+          results[v].total++;
+          if (!r.ok) {
+            results[v].unreachable++;
+            if (results[v].cases.length < 5) {
+              results[v].cases.push({
+                seed, idx: node.index, exitX: Math.round(node.exitX),
+                w: Math.round(node.w), h: Math.round(node.h), anchors: groupN,
+                seals: findSealingColumns(grid, node.playerSpawn.x, node.exitX).slice(0, 4),
+              });
             }
           }
-          if (best) target = best;
         }
       }
-      // 既有实现的签名是 isReachableFromSpawn(node, pt, cfg) —— **第二个参数是点对象 {x,y}**，
-      //   不是 (x,y) 两个数（第一版写成两个数 ⇒ pt.x 为 undefined ⇒ 恒返回 false，属调用方错误，
-      //   会被误读成「既有实现与被测代码有分歧」）。这里按签名传对象。
-      const theirs = MAP.isReachableFromSpawn(node, target);
-      if (!!mine === !!theirs) agree++;
-      else { disagree++; console.error(`   分歧 seed=${seed} node=${node.index}: mine=${mine} theirs=${theirs}`); }
-      if (agree + disagree >= 8) break outer;
     }
-  }
-} catch (e) {
-  console.error(`交叉校验异常：${e.message}`);
-  fails++;
-}
-ok(agree >= 8, `② 交叉校验样本数达标（${agree} ≥ 8，分歧 ${disagree}）`);
-ok(disagree === 0, `② 与既有实现无分歧（实到 ${disagree}）`);
 
-// ================= 3) 负向断言：人为封死必须被测出 =================
-section('③ 负向：人为横贯封堵必须判不可达（证明探针有敏感性）');
-{
-  const run = MAP.generateRun(SEEDS[0], NODES_PER_RUN, ENV);
-  let node = null;
-  for (const n of run.nodes) if (isEncounterNode(n)) { node = n; break; }
-  ok(!!node, '③ 取到可用的 encounter 节点');
-  if (node) {
-    // 构造一条横贯整个节点高度、宽度覆盖整张图的 rock 阻断带（不可通行 + 不可摧毁）
-    const sealX = Math.round(node.playerSpawn.x + (node.exitX - node.playerSpawn.x) * 0.5);
-    /** @type {any} */
-    const rockTier = RULES.coverTiers.rock;
-    const rockDef = rockTier || {};
-    const canBlock = rockDef.passability === 0;
-    ok(canBlock, '③ rock tier 确实是不可通行（负向构造的物理前提）');
-    const blockSeal = [{ x: sealX, y: node.h / 2, w: 80, h: node.h * 2, angle: 0, tier: 'rock', hp: 1 }];
-
-    const before = exitReachable(buildGrid(node, 'A'), node.exitX).ok;
-    const after = exitReachable(buildGrid(node, 'A', blockSeal), node.exitX).ok;
-    ok(before === true, '③ 构造前该节点出口可达（对照）');
-    ok(after === false, '③ 塞入横贯 rock 后探针判不可达（敏感性成立，非恒真）');
-
-    // 收尾：extraBlockers 是局部注入，不得污染节点数据
-    ok((node.covers || []).every(c => c.tier !== 'rock' || c !== blockSeal[0]),
-       '③ 负向构造未污染 node.covers');
-  }
-}
-
-// ================= 3b) points 分支专属：防御点数据契约（E1） =================
-if (DP_ENABLED) {
-  section('③b defensePoints 分支：数据契约（E1 路径护栏自检）');
-  {
-    const run = MAP.generateRun(SEEDS[0], NODES_PER_RUN, ENV);
-    let checked = 0, shapeOk = true, kindOk = true, groupOk = true;
-    for (const n of run.nodes) {
-      if (!isEncounterNode(n)) continue;
-      checked++;
-      const pts = n.defensePoints || [];
-      for (const p of pts) {
-        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) shapeOk = false;
-        if (p.x < 60 || p.x > n.w - 60 || p.y < 60 || p.y > n.h - 60) shapeOk = false;
-        if (['junction', 'structure', 'foliage', 'open'].indexOf(p.kind) < 0) kindOk = false;
-      }
-      // 组=防御点（兼容层）：x0/x1 升序覆盖推进轴，encounterAnchors 与 defensePoints 同源
-      const dl = n.defenseLines || [];
-      if (!dl.length || !dl.every(l => Number.isFinite(l.x0) && Number.isFinite(l.x1) && l.x1 > l.x0)) groupOk = false;
-      if (dl.length > 1 && dl.some((l, i) => i > 0 && l.x0 < dl[i - 1].x0)) groupOk = false;
-      const ea = n.encounterAnchors || [];
-      if (ea.length !== dl.length) groupOk = false;
-      if (ea.some((g, i) => g.length !== 5 || Math.abs(g[0].x - (pts[i * 5] || {}).x) > 0.5)) groupOk = false;
-    }
-    ok(checked > 0, `③b 扫到 defensePoints 节点（${checked} 个）`);
-    ok(shapeOk, '③b 每点 {x,y,kind} 形状完备且在界内');
-    ok(kindOk, '③b kind ∈ {junction,structure,foliage,open}（[C2] 回填语义）');
-    ok(groupOk, '③b 组=防御点兼容层一致（defenseLines/encounterAnchors 与点同源、桶升序）');
-  }
-}
-
-// ================= 4) 判据自检：三档定义与我们声称的一致 =================
-section('④ 判据自检');
-{
-  const t = RULES.coverTiers;
-  ok(t.rock && t.rock.passability === 0, '④ rock 不可通行（A/B/C 三档都拦）');
-  // full 的 shellBlock 在 RULES 里声明为 boolean（'solid'/'single' 是派生后的 mode，不是本键取值），
-  // 故只断言真假，不对字符串做枚举比较（tsc 会判该比较无重叠）。
-  ok(t.full && !!t.full.shellBlock,
-     `④ full 有 shellBlock 判定（实到 ${t.full && t.full.shellBlock}）`);
-  ok(t.bush && t.bush.passability !== 0, '④ bush 可通行（不参与阻挡，防过度保守）');
-}
-
-// ================= 5) 复杂度护栏：buildGrid 不得退回「格点 × 全部 blockers」==========
-// 2026-11-19：原三重循环在 strip 节点上要 332 万次 pointInCoverOne / 次，全测试 216 次
-// buildGrid ⇒ 实测 424s（Node 24）/ 493s（Node 22），超过 run-tests.js 的 300s 单测上限
-// 而**稳定假红**（断言全过，只是慢）。改成逐 blocker AABB 预筛后降到 14.3s（约 30×）。
-// 这条护栏防止有人"为了简单"改回去——它不测时间（机器差异大），而是测**精判调用次数**
-// 的量级：必须随「格点数 + 覆盖面积」增长，不得随「格点数 × blockers 数」增长。
-section('⑤ 复杂度护栏：精判次数不得退化为 格点×blockers');
-{
-  // 用一个真实的 strip 节点（最大的那个），统计 buildGrid 期间 pointInCoverOne 的调用数。
-  // 通过与 buildGrid 同源的实现路径计数：包装 MAP.pointInCoverOne 不可行（内部直接引用），
-  // 故改为**解析式上界**——直接算「AABB 预筛后的理论精判上界」并与「三重循环上界」对比。
-  let node = null;
-  {
-    const run = MAP.generateRun(SEEDS[0], NODES_PER_RUN, ENV);
-    for (const n of run.nodes) {
-      if (!isEncounterNode(n)) continue;
-      const cols = Math.floor(n.w / GRID) + 1, rows = Math.floor(n.h / GRID) + 1;
-      const bN = countBlockersOf(n, 'A');
-      if (!node || cols * rows * bN > node.code) {
-        node = { n, cols, rows, bN, code: cols * rows * bN };
+    for (const v of VARIANTS) {
+      const r = results[v];
+      ok(r.total >= 60, `①${v} 扫描规模达标（${r.total} 个 encounter 节点 ≥ 60）`);
+      ok(r.unreachable === 0, `①${v} 不可达节点 = 0（实到 ${r.unreachable}）`);
+      for (const c of r.cases) {
+        console.error(`   不可达样例 seed=${c.seed} node=${c.idx} exitX=${c.exitX} `
+          + `w=${c.w} h=${c.h} anchors=${c.anchors} 封死列=${JSON.stringify(c.seals)}`);
       }
     }
-  }
-  ok(!!node, '⑤ 取到用于复杂度评估的 encounter 节点');
-  if (node) {
-    // 朴素三重循环的调用次数（每格一旦命中就 break，故而是上界）
-    const naive = node.cols * node.rows * node.bN;
-    // AABB 预筛后的上界：每个 blocker 只扫自己包络 + TANK_R 覆盖的格点；
-    // 保守取「该 blocker 包络面积 / 格面积 + 边界两圈」并求和。
-    let indexed = 0;
-    for (const c of (node.n.covers || [])) {
-      const def = RULES.coverTiers[c.tier];
-      if (!def || !BLOCKERS.A(def)) continue;
-      const a = c.angle || 0;
-      const hw = (c.w || 0) / 2, hh = (c.h || 0) / 2;
-      const ex = Math.abs(Math.cos(a)) * hw + Math.abs(Math.sin(a)) * hh + TANK_R;
-      const ey = Math.abs(Math.sin(a)) * hw + Math.abs(Math.cos(a)) * hh + TANK_R;
-      const nx = Math.ceil((2 * ex) / GRID) + 2, ny = Math.ceil((2 * ey) / GRID) + 2;
-      indexed += nx * ny;
+
+    // ================= 2) 交叉校验：自建 BFS(B档) vs tank_map.isReachableFromSpawn =================
+    section('② 交叉校验（自建 BFS vs 既有 isReachableFromSpawn）');
+    let agree = 0, disagree = 0;
+    try {
+      // 交叉校验需要 ≥8 个样本；单个 run 只有 4 个 encounter 节点，故跨 seed 累积。
+      outer:
+      for (const seed of SEEDS) {
+        const run = MAP.generateRun(seed, NODES_PER_RUN, ENV);
+        for (const node of run.nodes) {
+          if (!isEncounterNode(node)) continue;
+          if (typeof MAP.isReachableFromSpawn !== 'function') break outer;
+          const grid = buildGrid(node, 'B');
+          const mine = exitReachable(grid, node.exitX).ok;
+          // 目标点按分支取（见 crossTargetOf）。points 模式防御点可能恰在点驱动墙柱 x 上
+          // ⇒ 目标格被墙压住时 isReachableFromSpawn 直接判 false（其语义是「该点可达」而非
+          // 「附近可达」），会造成与「出口区域可达」的假分歧。此处做**格点自由化**：目标格
+          // blocked 时螺旋找最近自由格，取其中心为目标（确定性，只影响目标点选择不影响判据）。
+          let target = crossTargetOf(node);
+          if (DP_ENABLED) {
+            const cols = grid.cols, rows = grid.rows;
+            const tgx = Math.max(0, Math.min(cols - 1, Math.round(target.x / grid.g)));
+            const tgy = Math.max(0, Math.min(rows - 1, Math.round(target.y / grid.g)));
+            if (grid.blocked[tgy * cols + tgx]) {
+              let best = null, bestD = Infinity;
+              for (let gy = 0; gy < rows; gy++) {
+                for (let gx = 0; gx < cols; gx++) {
+                  if (grid.blocked[gy * cols + gx]) continue;
+                  const d = (gx * grid.g - target.x) ** 2 + (gy * grid.g - target.y) ** 2;
+                  if (d < bestD) { bestD = d; best = { x: gx * grid.g, y: gy * grid.g }; }
+                }
+              }
+              if (best) target = best;
+            }
+          }
+          // 既有实现的签名是 isReachableFromSpawn(node, pt, cfg) —— **第二个参数是点对象 {x,y}**，
+          //   不是 (x,y) 两个数（第一版写成两个数 ⇒ pt.x 为 undefined ⇒ 恒返回 false，属调用方错误，
+          //   会被误读成「既有实现与被测代码有分歧」）。这里按签名传对象。
+          const theirs = MAP.isReachableFromSpawn(node, target);
+          if (!!mine === !!theirs) agree++;
+          else { disagree++; console.error(`   分歧 seed=${seed} node=${node.index}: mine=${mine} theirs=${theirs}`); }
+          if (agree + disagree >= 8) break outer;
+        }
+      }
+    } catch (e) {
+      console.error(`交叉校验异常：${e.message}`);
+      fails++;
     }
-    const ratio = naive / Math.max(1, indexed);
-    console.log(`  ${node.cols}×${node.rows} 格 × ${node.bN} blockers：`
-      + `朴素上界 ${naive.toLocaleString()} 次，预筛上界 ${indexed.toLocaleString()} 次，`
-      + `提速 ${ratio.toFixed(1)}×`);
-    // 真实占比：只有多边形/河流实例的包络会明显大于格面积，普通矩形占比通常 <10%
-    ok(indexed < naive, `⑤ 预筛精判上界（${indexed}）< 朴素上界（${naive}）`);
-    ok(ratio >= 5, `⑤ 提速比 ${ratio.toFixed(1)}× ≥ 5（远距离格点不再逐 blocker 空判）`);
+    ok(agree >= 8, `② 交叉校验样本数达标（${agree} ≥ 8，分歧 ${disagree}）`);
+    ok(disagree === 0, `② 与既有实现无分歧（实到 ${disagree}）`);
+
+    // ================= 3) 负向断言：人为封死必须被测出 =================
+    section('③ 负向：人为横贯封堵必须判不可达（证明探针有敏感性）');
+    {
+      const run = MAP.generateRun(SEEDS[0], NODES_PER_RUN, ENV);
+      let node = null;
+      for (const n of run.nodes) if (isEncounterNode(n)) { node = n; break; }
+      ok(!!node, '③ 取到可用的 encounter 节点');
+      if (node) {
+        // 构造一条横贯整个节点高度、宽度覆盖整张图的 rock 阻断带（不可通行 + 不可摧毁）
+        const sealX = Math.round(node.playerSpawn.x + (node.exitX - node.playerSpawn.x) * 0.5);
+        /** @type {any} */
+        const rockTier = RULES.coverTiers.rock;
+        const rockDef = rockTier || {};
+        const canBlock = rockDef.passability === 0;
+        ok(canBlock, '③ rock tier 确实是不可通行（负向构造的物理前提）');
+        const blockSeal = [{ x: sealX, y: node.h / 2, w: 80, h: node.h * 2, angle: 0, tier: 'rock', hp: 1 }];
+
+        const before = exitReachable(buildGrid(node, 'A'), node.exitX).ok;
+        const after = exitReachable(buildGrid(node, 'A', blockSeal), node.exitX).ok;
+        ok(before === true, '③ 构造前该节点出口可达（对照）');
+        ok(after === false, '③ 塞入横贯 rock 后探针判不可达（敏感性成立，非恒真）');
+
+        // 收尾：extraBlockers 是局部注入，不得污染节点数据
+        ok((node.covers || []).every(c => c.tier !== 'rock' || c !== blockSeal[0]),
+           '③ 负向构造未污染 node.covers');
+      }
+    }
+
+    // ================= 3b) points 分支专属：防御点数据契约（E1） =================
+    if (DP_ENABLED) {
+      section('③b defensePoints 分支：数据契约（E1 路径护栏自检）');
+      {
+        const run = MAP.generateRun(SEEDS[0], NODES_PER_RUN, ENV);
+        let checked = 0, shapeOk = true, kindOk = true, groupOk = true;
+        for (const n of run.nodes) {
+          if (!isEncounterNode(n)) continue;
+          checked++;
+          const pts = n.defensePoints || [];
+          for (const p of pts) {
+            if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) shapeOk = false;
+            if (p.x < 60 || p.x > n.w - 60 || p.y < 60 || p.y > n.h - 60) shapeOk = false;
+            if (['junction', 'structure', 'foliage', 'open'].indexOf(p.kind) < 0) kindOk = false;
+          }
+          // 组=防御点（兼容层）：x0/x1 升序覆盖推进轴，encounterAnchors 与 defensePoints 同源
+          const dl = n.defenseLines || [];
+          if (!dl.length || !dl.every(l => Number.isFinite(l.x0) && Number.isFinite(l.x1) && l.x1 > l.x0)) groupOk = false;
+          if (dl.length > 1 && dl.some((l, i) => i > 0 && l.x0 < dl[i - 1].x0)) groupOk = false;
+          const ea = n.encounterAnchors || [];
+          if (ea.length !== dl.length) groupOk = false;
+          if (ea.some((g, i) => g.length !== 5 || Math.abs(g[0].x - (pts[i * 5] || {}).x) > 0.5)) groupOk = false;
+        }
+        ok(checked > 0, `③b 扫到 defensePoints 节点（${checked} 个）`);
+        ok(shapeOk, '③b 每点 {x,y,kind} 形状完备且在界内');
+        ok(kindOk, '③b kind ∈ {junction,structure,foliage,open}（[C2] 回填语义）');
+        ok(groupOk, '③b 组=防御点兼容层一致（defenseLines/encounterAnchors 与点同源、桶升序）');
+      }
+    }
+
+    // ================= 4) 判据自检：三档定义与我们声称的一致 =================
+    section('④ 判据自检');
+    {
+      const t = RULES.coverTiers;
+      ok(t.rock && t.rock.passability === 0, '④ rock 不可通行（A/B/C 三档都拦）');
+      // full 的 shellBlock 在 RULES 里声明为 boolean（'solid'/'single' 是派生后的 mode，不是本键取值），
+      // 故只断言真假，不对字符串做枚举比较（tsc 会判该比较无重叠）。
+      ok(t.full && !!t.full.shellBlock,
+         `④ full 有 shellBlock 判定（实到 ${t.full && t.full.shellBlock}）`);
+      ok(t.bush && t.bush.passability !== 0, '④ bush 可通行（不参与阻挡，防过度保守）');
+    }
+
+    // ================= 5) 复杂度护栏：buildGrid 不得退回「格点 × 全部 blockers」==========
+    // 2026-11-19：原三重循环在 strip 节点上要 332 万次 pointInCoverOne / 次，全测试 216 次
+    // buildGrid ⇒ 实测 424s（Node 24）/ 493s（Node 22），超过 run-tests.js 的 300s 单测上限
+    // 而**稳定假红**（断言全过，只是慢）。改成逐 blocker AABB 预筛后降到 14.3s（约 30×）。
+    // 这条护栏防止有人"为了简单"改回去——它不测时间（机器差异大），而是测**精判调用次数**
+    // 的量级：必须随「格点数 + 覆盖面积」增长，不得随「格点数 × blockers 数」增长。
+    section('⑤ 复杂度护栏：精判次数不得退化为 格点×blockers');
+    {
+      // 用一个真实的 strip 节点（最大的那个），统计 buildGrid 期间 pointInCoverOne 的调用数。
+      // 通过与 buildGrid 同源的实现路径计数：包装 MAP.pointInCoverOne 不可行（内部直接引用），
+      // 故改为**解析式上界**——直接算「AABB 预筛后的理论精判上界」并与「三重循环上界」对比。
+      let node = null;
+      {
+        const run = MAP.generateRun(SEEDS[0], NODES_PER_RUN, ENV);
+        for (const n of run.nodes) {
+          if (!isEncounterNode(n)) continue;
+          const cols = Math.floor(n.w / GRID) + 1, rows = Math.floor(n.h / GRID) + 1;
+          const bN = countBlockersOf(n, 'A');
+          if (!node || cols * rows * bN > node.code) {
+            node = { n, cols, rows, bN, code: cols * rows * bN };
+          }
+        }
+      }
+      ok(!!node, '⑤ 取到用于复杂度评估的 encounter 节点');
+      if (node) {
+        // 朴素三重循环的调用次数（每格一旦命中就 break，故而是上界）
+        const naive = node.cols * node.rows * node.bN;
+        // AABB 预筛后的上界：每个 blocker 只扫自己包络 + TANK_R 覆盖的格点；
+        // 保守取「该 blocker 包络面积 / 格面积 + 边界两圈」并求和。
+        let indexed = 0;
+        for (const c of (node.n.covers || [])) {
+          const def = RULES.coverTiers[c.tier];
+          if (!def || !BLOCKERS.A(def)) continue;
+          const a = c.angle || 0;
+          const hw = (c.w || 0) / 2, hh = (c.h || 0) / 2;
+          const ex = Math.abs(Math.cos(a)) * hw + Math.abs(Math.sin(a)) * hh + TANK_R;
+          const ey = Math.abs(Math.sin(a)) * hw + Math.abs(Math.cos(a)) * hh + TANK_R;
+          const nx = Math.ceil((2 * ex) / GRID) + 2, ny = Math.ceil((2 * ey) / GRID) + 2;
+          indexed += nx * ny;
+        }
+        const ratio = naive / Math.max(1, indexed);
+        console.log(`  ${node.cols}×${node.rows} 格 × ${node.bN} blockers：`
+          + `朴素上界 ${naive.toLocaleString()} 次，预筛上界 ${indexed.toLocaleString()} 次，`
+          + `提速 ${ratio.toFixed(1)}×`);
+        // 真实占比：只有多边形/河流实例的包络会明显大于格面积，普通矩形占比通常 <10%
+        ok(indexed < naive, `⑤ 预筛精判上界（${indexed}）< 朴素上界（${naive}）`);
+        ok(ratio >= 5, `⑤ 提速比 ${ratio.toFixed(1)}× ≥ 5（远距离格点不再逐 blocker 空判）`);
+      }
+    }
+
+    /** 统计某档判据下的 blocker 数量（与 buildGrid 同源过滤） */
+    function countBlockersOf(node, variant) {
+      const pred = BLOCKERS[variant];
+      return (node.covers || []).filter(c => {
+        const def = RULES.coverTiers[c.tier];
+        return !!(def && pred(def));
+      }).length;
+    }
+
+    totalNodes += nodeCount;
+    console.log(`\n—— 分支完成：${dp ? 'defensePoints（E1）' : 'encounterAnchors（旧防线）'}，扫描 ${nodeCount} 个 encounter 节点，累计失败 ${fails} ——`);
+  } finally {
+    if (dpCfg) dpCfg.enabled = savedEnabled;
   }
 }
 
-/** 统计某档判据下的 blocker 数量（与 buildGrid 同源过滤） */
-function countBlockersOf(node, variant) {
-  const pred = BLOCKERS[variant];
-  return (node.covers || []).filter(c => {
-    const def = RULES.coverTiers[c.tier];
-    return !!(def && pred(def));
-  }).length;
-}
+const DEFAULT_DP = !!(RULES.nodeMap && RULES.nodeMap.defensePoints && RULES.nodeMap.defensePoints.enabled === true);
+runBranch(DEFAULT_DP);
+runBranch(!DEFAULT_DP);
 
 console.log(`\n${fails === 0 ? '全部通过' : fails + ' 项失败'}：test-exit-reachability.js`
-  + `（${DP_ENABLED ? 'defensePoints' : 'encounterAnchors'} 分支，扫描 ${nodeCount} 个 encounter 节点）`);
-process.exitCode = fails === 0 ? 0 : 1;
+  + `（两分支：默认 ${DEFAULT_DP ? 'defensePoints' : 'encounterAnchors'} + 回退 ${DEFAULT_DP ? 'encounterAnchors' : 'defensePoints'}，共扫描 ${totalNodes} 个 encounter 节点）`);

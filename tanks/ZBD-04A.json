@@ -1,0 +1,165 @@
+{
+  "id": "ZBD-04A",
+  "class": "light",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "autocannon",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "agl",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 2,
+  "traverseLimit": 180,
+  "maxSpeed": 150,
+  "turnRate": 2.7,
+  "turretTurnRate": 3.1,
+  "weight": 20,
+  "enginePower": 400,
+  "hp": 68,
+  "penetration": 118,
+  "damage": 48,
+  "reload": 1.5,
+  "shellSpeed": 1300,
+  "heightClass": "light",
+  "trackWidth": 5,
+  "trackOffset": 0,
+  "spreadMult": 1.1,
+  "aimSpeed": 2.4,
+  "texture": "camo",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 80,
+    "width": 8,
+    "muzzle": "single",
+    "evac": {
+      "style": "none",
+      "pos": 0
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 0
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 18
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        30,
+        -7
+      ],
+      [
+        21,
+        -13
+      ],
+      [
+        -30,
+        -13
+      ],
+      [
+        -30,
+        13
+      ],
+      [
+        21,
+        13
+      ],
+      [
+        30,
+        7
+      ]
+    ],
+    "faces": [
+      "front",
+      "side",
+      "rear",
+      "side",
+      "front",
+      "front"
+    ],
+    "armor": {
+      "front": 45,
+      "side": 28,
+      "rear": 18
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        13,
+        -6
+      ],
+      [
+        8,
+        -11
+      ],
+      [
+        -9,
+        -11
+      ],
+      [
+        -13,
+        -6
+      ],
+      [
+        -13,
+        6
+      ],
+      [
+        -9,
+        11
+      ],
+      [
+        8,
+        11
+      ],
+      [
+        13,
+        6
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 58,
+      "side": 36,
+      "rear": 18
+    },
+    "pivot": {
+      "dx": 0,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 0,
+      "dy": 0
+    }
+  }
+}

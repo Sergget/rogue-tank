@@ -1,0 +1,175 @@
+{
+  "id": "Leopard_2A6",
+  "class": "heavy",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "standard",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "rws",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 3,
+  "traverseLimit": 180,
+  "maxSpeed": 140,
+  "turnRate": 2.3,
+  "turretTurnRate": 2.8,
+  "weight": 60,
+  "enginePower": 1500,
+  "hp": 115,
+  "penetration": 185,
+  "damage": 56,
+  "reload": 1.6,
+  "shellSpeed": 1800,
+  "heightClass": "heavy",
+  "trackWidth": 7,
+  "trackOffset": -2,
+  "spreadMult": 0.75,
+  "aimSpeed": 2.5,
+  "texture": "camo_nato",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 175,
+    "width": 12,
+    "muzzle": "none",
+    "evac": {
+      "style": "slotted",
+      "pos": 32
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 45
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 24
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        35,
+        -10
+      ],
+      [
+        30,
+        -16
+      ],
+      [
+        -24,
+        -16
+      ],
+      [
+        -35,
+        -12
+      ],
+      [
+        -35,
+        12
+      ],
+      [
+        -24,
+        16
+      ],
+      [
+        30,
+        16
+      ],
+      [
+        35,
+        10
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 120,
+      "side": 75,
+      "rear": 45
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        20,
+        -8
+      ],
+      [
+        14,
+        -16
+      ],
+      [
+        -14,
+        -16
+      ],
+      [
+        -20,
+        -10
+      ],
+      [
+        -20,
+        10
+      ],
+      [
+        -14,
+        16
+      ],
+      [
+        14,
+        16
+      ],
+      [
+        20,
+        8
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 170,
+      "side": 95,
+      "rear": 50
+    },
+    "pivot": {
+      "dx": 6,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 4,
+      "dy": 0
+    }
+  }
+}

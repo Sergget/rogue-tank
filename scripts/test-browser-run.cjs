@@ -98,7 +98,12 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
     });
     const tankIds = Object.keys(tanks || {});
     check('api/tanks 返回至少 1 辆坦克', tankIds.length > 0, `count=${tankIds.length}`);
-    const tankId = tankIds[0];
+    // 2026-12-26（序 8 ⑤ §4.231）：首发 8 台核心档落盘后列表首台变成 2S19（自行火炮）——它的
+    //   右键 / F 是主/副武器模式切换，副武器交互（布雷器等）不再走 F ⇒ 固定选 Leopard 1；
+    //   列表里没有它时退到第一台非自行火炮。
+    const tankId = tankIds.includes('Leapard_1') ? 'Leapard_1'
+      : (tankIds.find(id => !(tanks[id] && tanks[id].weapons && tanks[id].weapons.primary
+        && tanks[id].weapons.primary.type === 'howitzer')) || tankIds[0]);
     const slotId = 'e2e-run-slot';
     const savesMetaKey = 'rogue-tank-saves-meta';
     const slotKey = 'rogue-tank-save:' + slotId;
@@ -308,40 +313,48 @@ const waitFor = (ms) => new Promise(r => setTimeout(r, ms));
     check('开关 Tab 含无敌/秒装填作弊项（bench 独有功能对齐）', devTabs.invuln && devTabs.instant);
 
     // 选择器点击应用路径 + `/` 聚焦搜索 + 已持有 ×N 角标 + −1 单卡回滚（清空后重放语义）
-    // 步骤：清空全部卡牌 → `/` 聚焦 → 搜索「双联」→ 点击候选项安装 → 校验武器已换装且已持有行出现
-    //       → 点击行内 −1 → 校验完整还原 standard 且已持有区清空。
+    // 步骤：清空全部卡牌 → `/` 聚焦 → 搜索「反坦克导弹」→ 点击候选项安装 → 校验副武器已换装且已持有行出现
+    //       → 点击行内 −1 → 校验还原到**车型基线**副武器且已持有区清空。
+    // 2026-12-26（§4.232）：主武器安装卡已下架，原「双联火炮」用例改用副武器安装卡；还原目标是
+    //   车型基线（Leopard 1 = rws），不是写死的 none —— 清除全部 / 回滚不得抹掉车型固化武器。
+    const expectSecondary = (tanks[tankId] && tanks[tankId].weapons && tanks[tankId].weapons.secondary
+      && tanks[tankId].weapons.secondary.type) || 'none';
     const pickerApply = await page.evaluate(() => {
       const clearBtn = document.getElementById('devClearCardsBtn');
       if (clearBtn) clearBtn.click();
+      const baseSecondary = (((window.__TEST__.player().weapons || {}).secondary) || {}).type;
       window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
       const focused = document.activeElement ? document.activeElement.id : null;
       const search = document.getElementById('devCardSearch');
-      search.value = '双联';
+      search.value = '反坦克导弹';
       search.dispatchEvent(new Event('input', { bubbles: true }));
       const hits = Array.from(document.querySelectorAll('#devPanel .dev-card-items button'));
-      const target = hits.find(b => b.textContent.indexOf('双联火炮') >= 0);
+      const target = hits.find(b => b.textContent.indexOf('副武器：反坦克导弹') >= 0);
       if (target) target.click();
-      return { focused, hits: hits.length, clicked: !!target };
+      const installed = (((window.__TEST__.player().weapons || {}).secondary) || {}).type;
+      return { focused, hits: hits.length, clicked: !!target, baseSecondary, installed };
     });
-    check('`/` 聚焦卡牌搜索 + 搜索命中 + 点击候选项应用卡牌',
-      pickerApply.focused === 'devCardSearch' && pickerApply.clicked && pickerApply.hits >= 1,
-      JSON.stringify(pickerApply));
+    check('`/` 聚焦卡牌搜索 + 搜索命中 + 点击候选项应用卡牌（清除全部不抹掉车型副武器）',
+      pickerApply.focused === 'devCardSearch' && pickerApply.clicked && pickerApply.hits >= 1
+      && pickerApply.baseSecondary === expectSecondary
+      && pickerApply.installed === 'missile' && pickerApply.installed !== pickerApply.baseSecondary,
+      JSON.stringify(Object.assign({ expectSecondary }, pickerApply)));
 
     await waitFor(250);   // 等待 updateDevParams 逐帧刷新「已持有」区
     const rollbackRes = await page.evaluate(() => {
-      const wp = (window.__TEST__.player().weapons || {}).primary || {};
+      const ws = (window.__TEST__.player().weapons || {}).secondary || {};
       const owned = document.getElementById('devOwnedCards');
       const row = owned ? owned.querySelector('.dev-owned-row') : null;
-      const before = { type: wp.type, rowText: row ? row.textContent : null };
+      const before = { type: ws.type, rowText: row ? row.textContent : null };
       const btn = row ? row.querySelector('button') : null;
       if (btn) btn.click();
-      const wp2 = (window.__TEST__.player().weapons || {}).primary || {};
-      return { before, after: wp2.type, cleared: !owned.querySelector('.dev-owned-row') };
+      const ws2 = (window.__TEST__.player().weapons || {}).secondary || {};
+      return { before, after: ws2.type, cleared: !owned.querySelector('.dev-owned-row') };
     });
-    check('卡牌应用后已持有 ×N 行渲染 + −1 单卡回滚（完整还原 standard 且该行消失）',
-      rollbackRes.before.type === 'double_barrel'
+    check('卡牌应用后已持有 ×N 行渲染 + −1 单卡回滚（还原车型基线副武器且该行消失）',
+      rollbackRes.before.type === 'missile'
       && !!rollbackRes.before.rowText && rollbackRes.before.rowText.indexOf('×1') >= 0
-      && rollbackRes.after === 'standard' && rollbackRes.cleared,
+      && rollbackRes.after === expectSecondary && rollbackRes.cleared,
       JSON.stringify(rollbackRes));
 
     const realErr = realErrorsOf(errors);

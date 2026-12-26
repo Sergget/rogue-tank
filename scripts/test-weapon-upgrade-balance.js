@@ -11,7 +11,8 @@
 //        （原有 4 张副武器 rare 卡另按历史带 [1.25, 1.60] 严格复核，保持 #S6 结论不回退）
 //     ② 混合通道（DPS 字段 + 功能性字段）→ DPS 不得倒退（gain ≥ 1.0）且有功能字段实际变化
 //     ③ 纯功能性通道（无 DPS 字段）→ 至少 1 个字段相对基础规格实际变化（防「写了不生效」）
-//   另校验：每张升级卡的 weaponType 必须有对应安装卡（standard 为隐式缺省炮，豁免）。
+//   另校验：每张升级卡的武器型玩家必须拿得到——副武器要有安装卡；主武器要至少有一台玩家可用车
+//   搭载（序 8 ⑤ §4.232 主武器与底盘固化后，安装卡不再是主武器的获取通道）。
 //
 // 方法：走真实数据（WEAPON_DEFAULTS 基础值 + cards/*.json 的 statOverrides）。
 //   DPS 公式（按机制区分）：
@@ -185,32 +186,54 @@ if(legacyRows.length >= 2){
   ok(spread <= 0.35, `升级卡增益极差 ${spread.toFixed(3)} ≤ 0.35（梯度一致，无离群升级卡）`);
 }
 
-// 4) 契约：升级卡必须有对应安装卡（standard 为隐式缺省炮，豁免）
-console.log('\n—— 安装卡 ↔ 升级卡契约 ——');
+// 4) 契约：升级卡的武器型必须「玩家拿得到」（standard 为隐式缺省炮，豁免）
+//   · 副武器：必须有对应安装卡（副武器安装卡暂存档，未下架）。
+//   · 主武器：序 8 ⑤（2026-12-26 §4.232）主武器与底盘固化后，安装卡不再是获取通道 ⇒ 判据改为
+//     「至少有一台玩家可用车搭载该主武器型」。设计表（specs/combat/weapon-binding.md 22+4）
+//     已列但尚未落盘的车型（Object 490 系 = clip；电磁炮实验车 = railgun）对应的升级卡暂留卡池
+//     dormant，只报提示、不判失败——对应车型落盘后提示自然消失。
+console.log('\n—— 升级卡可获取性契约（副武器=安装卡；主武器=玩家可用车搭载） ——');
 const installTypes = new Set();
 for(const c of ALL_CARDS){
   const ef = weaponEffect(c);
   if(ef && ef.action === 'install' && ef.weaponType) installTypes.add(`${ef.slot || 'secondary'}:${ef.weaponType}`);
 }
-let contractBad = 0;
+// 玩家可用车的主武器型集合（tanks/*.json；缺 availability 视为三池可用）
+const vehiclePrimaryTypes = new Set();
+const TANKS_DIR = path.join(__dirname, '..', 'tanks');
+for(const name of fs.readdirSync(TANKS_DIR).filter(n => n.endsWith('.json'))){
+  const spec = JSON.parse(fs.readFileSync(path.join(TANKS_DIR, name), 'utf8'));
+  if(spec.availability && spec.availability.player === false) continue;
+  const pt = spec.weapons && spec.weapons.primary && spec.weapons.primary.type;
+  if(pt) vehiclePrimaryTypes.add(pt);
+}
+const PENDING_PRIMARY = { clip: 'Object 490 系', railgun: '电磁炮实验车' };   // 设计表已列、未落盘
+let contractBad = 0, contractDormant = 0;
 const upgradeTypes = new Set();
 for(const card of upgrades){
   const ef = weaponEffect(card);
   const slot = ef.slot || 'secondary';
   upgradeTypes.add(`${slot}:${ef.weaponType}`);
   if(ef.weaponType === 'standard') continue;                 // 隐式缺省主炮
-  // #W-I（2026-10-20，口径见 DEVELOPMENT-batches-2026-10.md §4.109 更正）：howitzer 的
-  //   安装卡 = `cards/weapon_secondary_howitzer.json`（weapon install / slot:secondary /
-  //   weaponType:howitzer），与其它副武器同一条通道——判据唯一口径 `isHowitzerMode(t)`。
-  //   ⚠️ 该 continue 为历史遗留（旧「ability 挂载卡」方案已废），保留与否不影响断言；
-  //   howitzer 安装卡已在上面 installTypes 收集中，故此处可直接走通用校验。
+  // #W-I（2026-10-20）：howitzer 的安装卡 = `cards/weapon_secondary_howitzer.json`（slot:secondary），
+  //   与其它副武器同一条通道；该 continue 为历史遗留，保留与否不影响断言。
   if(ef.weaponType === 'howitzer' && !installTypes.has(`${slot}:${ef.weaponType}`)) continue;
+  if(slot === 'primary'){
+    if(vehiclePrimaryTypes.has(ef.weaponType) || installTypes.has(`${slot}:${ef.weaponType}`)) continue;
+    if(PENDING_PRIMARY[ef.weaponType]){
+      contractDormant++;
+      console.log(`  · ${card.id}: primary:${ef.weaponType} 暂无玩家可用车搭载（设计表待落盘：${PENDING_PRIMARY[ef.weaponType]}）—— 卡留池 dormant`);
+      continue;
+    }
+  }
   if(!installTypes.has(`${slot}:${ef.weaponType}`)){
     contractBad++;
-    console.error(`  ✗ ${card.id}: ${slot}:${ef.weaponType} 无对应安装卡（玩家无法通过卡池获得该武器）`);
+    console.error(`  ✗ ${card.id}: ${slot}:${ef.weaponType} 玩家无法获得（副武器无安装卡 / 主武器无玩家可用车搭载）`);
   }
 }
-ok(contractBad === 0, `全部升级卡的武器型都有安装卡（缺 ${contractBad} 个）`);
+ok(contractBad === 0, `全部升级卡的武器型玩家都可获得（缺 ${contractBad} 个；主武器 dormant ${contractDormant} 张）`);
+ok(![...installTypes].some(k => k.startsWith('primary:')),
+  '负向：卡池里已无主武器安装卡（主武器与底盘固化，序 8 ⑤ §4.232）');
 
 // 5) 覆盖面：每种主/副武器型都至少有 1 张升级卡（用户要求「每种武器 2~3 张」的下限）
 console.log('\n—— 升级覆盖面（每型 ≥1 张） ——');

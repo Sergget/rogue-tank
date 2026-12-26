@@ -942,7 +942,15 @@ function initWorld(){
     enemies: encEnabled ? [] : buildEnemies(gen, tankListData),
   };
   spawnPoint = { x: node.playerSpawn.x, y: node.playerSpawn.y };  const ids = poolTankIds('player');
-  const playerTankId = ids[0];
+  // 序 8 ⑤（2026-12-26 §4.231 / §4.233）：玩家池首台是 2S19（自行火炮：曲射 + 行进限速 1/3），而 3D 切片的
+  //   验收清单按「标准主炮直射」标定 ⇒ 优先 Leopard 1（R1 / G1 的标定基线：80 hp × 切片缩放、装填 1.5s、极速 140）；
+  //   池里没有它时退到第一台标准主炮车型，再没有才回落首台。固定基线是为了让新车落盘不改切片手感
+  //   （§4.233 落盘后「第一台标准主炮」变成了 Centauro B1：装填 2.2s、极速 165）。
+  const playerTankId = ids.includes('Leapard_1') ? 'Leapard_1' : (ids.find(id => {
+    const w = tankListData[id] && tankListData[id].weapons;
+    const pt = (w && w.primary && w.primary.type) || 'standard';
+    return pt === 'standard' || pt === 'none';
+  }) || ids[0]);
   player = spawnTank({ id: 'player', team: 'player', x: node.playerSpawn.x, y: node.playerSpawn.y, hullAngle: 0, turretAngle: 0, heightClass: 'medium' });
   if(playerTankId) applyTankConfig(player, tankListData[playerTankId]);
   resetEntity(player);

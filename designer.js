@@ -89,7 +89,7 @@ let armorPart = 'hull';   // 'hull' | 'turret'
 // #Z1/F（2026-10-22 B6，需求 12）新设计能力状态——三者都只在**非缺省**时才写入导出，
 // 避免污染现有 6 个坦克 JSON（回归：载入→保存 round-trip 必须逐键不变）。
 let turretType = 'rotating';   // 'rotating' | 'fixed' → 导出 hasTurret:false 仅当 fixed
-let primaryMode = 'direct';    // 'direct' | 'howitzer' → 导出 weapons.secondary 仅当 howitzer
+let weaponConfig = weaponsForDesigner(null);   // 序 8 ⑤（§4.232）：武器面板状态 { primary:{type,stats,extra}, secondary:{…} }
 let barrelCount = 1;           // 1 | 2 → 导出 barrel.count / barrel.gap 仅当 2
 let barrelGap = 3.7;           // 双管间距（px，模型单位）
 // 车库武器固化 · 第二批（2026-12-25 §4.225）：外部契约字段的面板状态。
@@ -97,6 +97,9 @@ let barrelGap = 3.7;           // 双管间距（px，模型单位）
 //   读写一律经 tank_schema.js 的纯函数（normalize* / *ForExport），本页不自己拼契约键名。
 let availability = { player: true, ally: true, enemy: true };
 let weaponAnchors = emptyWeaponAnchors();
+// 序 8 ⑤（2026-12-26 §4.231）：设计器未管理的车型字段（class / passiveSlots / weapons）——
+//   载入时存下、导出时原样回写，避免「在设计器里改完别的字段点保存」把它们静默抹掉。
+let passthroughFields = {};
 // 部件可见性开关（纯编辑辅助，不写入任何导出/JSON）：隐藏的部件不渲染、不参与画布命中
 let partVisible = { hull: true, turret: true };
 // 内部模块判定区叠加显示（只读可视化，不写入任何导出/JSON）
@@ -1845,22 +1848,88 @@ function setTurretType(v){
   });
 }
 
-// 主炮模式：直射不写 weapons；曲射写 weapons.secondary = { type:'howitzer' }
-// （运行时 isHowitzerMode 据此把主炮切曲射弹道，F 键切换直射/曲射——曲射**由副武器槽承载**）。
-function setPrimaryMode(v){
-  primaryMode = (v === 'howitzer') ? 'howitzer' : 'direct';
-  const sel = document.getElementById('weaponPrimaryMode');
-  if(sel) sel.value = primaryMode;
-}
-{
-  const sel = document.getElementById('weaponPrimaryMode');
-  if(sel) sel.addEventListener('change', e=>{
-    setPrimaryMode(e.target.value);
-    pushHint(primaryMode === 'howitzer'
-      ? '主炮曲射：导出 weapons.secondary={type:"howitzer"}（由副武器槽承载，F 键切换直射/曲射）'
-      : '主炮直射：不写 weapons 键（曲射模式已移除）', 2600);
+// ================= 序 8 ⑤（§4.232）：武器选型与参数赋值面板 =================
+// 状态只有 weaponConfig（{ primary:{type,stats,extra}, secondary:{type,stats,extra} }）；
+// 参数行由 weaponParamRows 按 WEAPON_DEFAULTS 键集生成、编辑走 weaponStatApply、导出走
+// weaponsForExport（三个纯函数都在 js/tank_weapons.js）—— 本页不拼契约键名、不写死参数表。
+// 旧「主炮模式」下拉（直射 / 曲射）并入此处：曲射 = 主武器类型 howitzer。
+const WEAPON_TYPE_LABELS = {
+  standard: '标准主炮', autocannon: '速射机炮', double_barrel: '双联火炮', railgun: '电磁轨道炮',
+  clip: '弹夹炮', howitzer: '榴弹炮（曲射）', none: '无',
+  rws: '自动机枪塔', agl: '自动榴弹枪塔', sam: '自动导弹塔',
+  missile: '反坦克导弹（锁定式）', missile_wire: '反坦克导弹（线导式）', rocket: '火箭巢'
+};
+function _weaponTypeLabel(t){ return WEAPON_TYPE_LABELS[t] || `${t}（表外·保留）`; }
+function _weaponSelectId(category){ return category === 'primary' ? 'weaponPrimaryType' : 'weaponSecondaryType'; }
+function _weaponStatsHostId(category){ return category === 'primary' ? 'weaponPrimaryStats' : 'weaponSecondaryStats'; }
+
+function _syncWeaponTypeSelect(category){
+  const sel = document.getElementById(_weaponSelectId(category));
+  if(!sel) return;
+  const cur = weaponConfig[category].type;
+  const base = (category === 'primary') ? designerPrimaryTypes() : designerSecondaryTypes();
+  const list = base.includes(cur) ? base.slice() : base.concat([cur]);   // 表外 / 池外旧键：作为保留项出现
+  sel.innerHTML = '';
+  list.forEach(t=>{
+    const o = document.createElement('option');
+    o.value = t; o.textContent = _weaponTypeLabel(t);
+    sel.appendChild(o);
   });
+  sel.value = cur;
 }
+
+function _renderWeaponStats(category){
+  const host = document.getElementById(_weaponStatsHostId(category));
+  if(!host) return;
+  host.innerHTML = '';
+  const slot = weaponConfig[category];
+  const def = getWeaponDefaults(category, slot.type) || {};
+  const rows = weaponParamRows(category, slot.type, slot.stats);
+  rows.forEach(r=>{
+    const row = document.createElement('div'); row.className = 'prop-row';
+    const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = r.key; lbl.title = `缺省 ${def[r.key]}`;
+    row.appendChild(lbl);
+    const input = document.createElement('input');
+    if(r.kind === 'boolean'){
+      input.type = 'checkbox'; input.checked = !!r.value; input.style.width = '16px';
+      input.addEventListener('change', ()=>{ slot.stats = weaponStatApply(category, slot.type, slot.stats, r.key, input.checked); _renderWeaponStats(category); });
+    } else {
+      input.type = 'number'; input.step = 'any'; input.value = String(r.value);
+      input.addEventListener('change', ()=>{ slot.stats = weaponStatApply(category, slot.type, slot.stats, r.key, input.value); _renderWeaponStats(category); });
+    }
+    row.appendChild(input);
+    const hint = document.createElement('span'); hint.className = 'mono';
+    hint.style.cssText = 'font-size:9px; color:var(--text-dim); margin-left:6px;';
+    hint.textContent = r.isDefault ? `缺省 ${def[r.key]}` : `覆盖（缺省 ${def[r.key]}）`;
+    row.appendChild(hint);
+    host.appendChild(row);
+  });
+  const readOnly = Object.keys(def).filter(k => typeof def[k] !== 'number' && typeof def[k] !== 'boolean');
+  const extraKeys = Object.keys(slot.stats).filter(k => !Object.prototype.hasOwnProperty.call(def, k));
+  const notes = [];
+  if(readOnly.length) notes.push(`只读键：${readOnly.join(' / ')}`);
+  if(extraKeys.length) notes.push(`表外覆盖键（原样保留）：${extraKeys.join(' / ')}`);
+  if(notes.length){
+    const n = document.createElement('div'); n.className = 'hint-text';
+    n.style.cssText = 'font-size:var(--fs-xs); color:var(--text-dim);'; n.textContent = notes.join('；');
+    host.appendChild(n);
+  }
+}
+
+function _syncWeaponPanelUI(){
+  _syncWeaponTypeSelect('primary'); _syncWeaponTypeSelect('secondary');
+  _renderWeaponStats('primary'); _renderWeaponStats('secondary');
+}
+
+['primary','secondary'].forEach(category=>{
+  const sel = document.getElementById(_weaponSelectId(category));
+  if(!sel) return;
+  sel.addEventListener('change', e=>{
+    weaponConfig[category] = { type: e.target.value, stats: {}, extra: weaponConfig[category].extra };
+    _syncWeaponPanelUI();
+    pushHint(`${category === 'primary' ? '主' : '副'}武器切到 ${_weaponTypeLabel(e.target.value)}：参数恢复该型缺省`, 2600);
+  });
+});
 
 // 炮管数量 / 双管间距
 function updateBarrelCountUI(){
@@ -2742,7 +2811,12 @@ function acceptVertex(part, idx, pt){
 
 // ================= export / import =================
 function buildExport(){
+   // 序 8 ⑤（§4.232）：class / passiveSlots 仍原样回写；weapons 改由武器面板管理（不再透传）
+   const _pt = JSON.parse(JSON.stringify(passthroughFields));
+   const _weapons = weaponsForExport(weaponConfig);
+   if (_weapons) _pt.weapons = _weapons; else delete _pt.weapons;
    return {
+     ..._pt,
      id: state.id,
      traverseLimit: state.traverseLimit,
      maxSpeed: state.maxSpeed,
@@ -2793,8 +2867,7 @@ function buildExport(){
        // #Z1/F1（需求 12）：双管才写 count/gap（缺省单管不写，避免污染现有 JSON）
        ...(barrelCount === 2 ? { count: 2, gap: barrelGap } : {})
      },
-     // #Z1/F2（需求 12）：曲射模式由副武器槽承载——只有非直射时才写 weapons 键
-     ...(primaryMode === 'howitzer' ? { weapons: { secondary: { type: 'howitzer' } } } : {}),
+     // #Z1/F2（需求 12）：曲射模式由副武器槽承载——导出见函数头部（与未管理字段合并处理）
      // #Z1/F3（需求 12）：固定战斗室才写 hasTurret:false（缺省旋转炮塔不写该键）
      ...(isFixedTurret() ? { hasTurret: false } : {}),
       hull: {
@@ -2836,7 +2909,7 @@ function applyTankData(data, opts){
   turretType = (data.hasTurret === false) ? 'fixed' : 'rotating';
   pivotBeforeFixed = null;   // 换车时丢弃上一台车的 pivot 暂存，避免串味
   traverseBeforeFixed = null;
-  primaryMode = (data.weapons && data.weapons.secondary && data.weapons.secondary.type === 'howitzer') ? 'howitzer' : 'direct';
+  weaponConfig = weaponsForDesigner(data);   // 序 8 ⑤（§4.232）：武器面板状态随车切换
   barrelCount = (data.barrel && Number(data.barrel.count) === 2) ? 2 : 1;
   {
     const g = data.barrel && parseFloat(data.barrel.gap);
@@ -2888,6 +2961,8 @@ function applyTankData(data, opts){
    // §4.225：契约字段面板状态（缺省 = 全 true / 无锚点）
    availability = normalizeAvailability(data.availability);
    weaponAnchors = normalizeWeaponAnchors(data.appearance);
+   // 序 8 ⑤（§4.231）：未管理字段随车切换——换车即丢弃上一台的，不串味
+   passthroughFields = designerPassthroughForExport(data);
    // #Z1/E（2026-10-22 B6）：cupola 兼容**数组**与**对象**两种形态，统一归一并保留 scale
    // （缺省 1，钳制 0.5~2.0）。旧 JSON 无 scale ⇒ 补 1；保存时统一写数组。
    if(state.appearance.cupola){
@@ -2913,7 +2988,7 @@ function applyTankData(data, opts){
    document.getElementById('t-traverse').value = state.traverseLimit;
    // #Z1/F：回填炮塔类型 / 主炮模式 / 炮管数量下拉，并应用联动（固定战斗室禁用射界/座圈输入）
    applyTurretTypeUI();
-   setPrimaryMode(primaryMode);
+  _syncWeaponPanelUI();
    updateBarrelCountUI();
    document.getElementById('t-maxSpeed').value = state.maxSpeed;
    document.getElementById('t-turnRate').value = state.turnRate;
@@ -3055,6 +3130,8 @@ document.getElementById('mantletWid').value = state.barrel.mantlet.width;
 document.getElementById('trackWidthInput').value = state.trackWidth;
 document.getElementById('textureSelect').value = state.texture;
 syncSpriteInputs();
+// 序 8 ⑤（§4.232）：武器面板首帧渲染（下拉选项与参数行）
+_syncWeaponPanelUI();
 updateTrackRanges();
 // #Z1/A2（2026-10-22 B6）：网格吸附按钮此前**没有任何监听**（全文 snapToggleBtn 零命中），
 // 按钮文案恒为「网格吸附 关」。现补 click 监听 + 状态同步（含 .active 高亮）。

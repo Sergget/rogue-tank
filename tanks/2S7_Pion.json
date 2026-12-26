@@ -1,0 +1,165 @@
+{
+  "id": "2S7_Pion",
+  "class": "spg",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "howitzer",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "rws",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 2,
+  "traverseLimit": 180,
+  "maxSpeed": 100,
+  "turnRate": 1.4,
+  "turretTurnRate": 1.2,
+  "weight": 46,
+  "enginePower": 780,
+  "hp": 85,
+  "penetration": 150,
+  "damage": 95,
+  "reload": 3,
+  "shellSpeed": 900,
+  "heightClass": "medium",
+  "trackWidth": 8,
+  "trackOffset": -3,
+  "spreadMult": 1.6,
+  "aimSpeed": 1.4,
+  "texture": "paint_soviet",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 270,
+    "width": 16,
+    "muzzle": "single",
+    "evac": {
+      "style": "none",
+      "pos": 0
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 0
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 22
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        37,
+        -11
+      ],
+      [
+        31,
+        -16.5
+      ],
+      [
+        -37,
+        -16.5
+      ],
+      [
+        -37,
+        16.5
+      ],
+      [
+        31,
+        16.5
+      ],
+      [
+        37,
+        11
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 50,
+      "side": 30,
+      "rear": 20
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        20,
+        -8
+      ],
+      [
+        12,
+        -15
+      ],
+      [
+        -15,
+        -15
+      ],
+      [
+        -20,
+        -9
+      ],
+      [
+        -20,
+        9
+      ],
+      [
+        -15,
+        15
+      ],
+      [
+        12,
+        15
+      ],
+      [
+        20,
+        8
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 55,
+      "side": 35,
+      "rear": 20
+    },
+    "pivot": {
+      "dx": -10,
+      "dy": 0
+    },
+    "axis": {
+      "dx": -5,
+      "dy": 0
+    }
+  }
+}

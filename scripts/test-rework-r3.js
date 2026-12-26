@@ -86,7 +86,14 @@ console.log('=== 开始 R-3 阶段特种弹药与曲射系统自动化测试 (te
      && typeof W.WEAPON_DEFAULTS.primary.howitzer.splashRadius === 'number'
      && typeof W.WEAPON_DEFAULTS.primary.howitzer.moveSpeedRatio === 'number',
      '#W-I：该表是曲射**模式**形状（isArc + arcSpeed + splashRadius + moveSpeedRatio），非直射武器参数');
-  ok(global.RULES.weaponTypes.primary.indexOf('howitzer') === -1, 'RULES.weaponTypes.primary 不再包含 howitzer（不可安装为主武器类型）');
+  // 2026-12-26 改写（序 8 ⑤ §4.231）：原断言 `RULES.weaponTypes.primary 不含 howitzer`（「不可安装为主
+  //   武器类型」，2026-09-15 裁定）**已被用户 2026-10-29 裁定 + ⑤ 配表定稿推翻**——自行火炮（2S19 等）的
+  //   主武器**固化为 howitzer 类型**（车辆 JSON 写 weapons.primary.type，恒曲射）。原意「不能把 howitzer
+  //   当主炮装」仍由卡牌白名单守住：WEAPON_PRIMARY_TYPES 不含 howitzer（无安装卡）。
+  ok(global.RULES.weaponTypes.primary.indexOf('howitzer') >= 0,
+     '序 8 ⑤：RULES.weaponTypes.primary 含 howitzer（车辆固化的自行火炮主武器类型）');
+  ok(require('../js/tank_cards.js').WEAPON_PRIMARY_TYPES.indexOf('howitzer') === -1,
+     '负向：卡牌白名单 WEAPON_PRIMARY_TYPES 仍不含 howitzer（不可经卡牌安装为主武器）');
   ok(W.WEAPON_DEFAULTS.secondary.howitzer !== undefined
      && typeof W.WEAPON_DEFAULTS.secondary.howitzer.range === 'number',
      '#W-I：副武器槽 howitzer 只占类型位（实际参数读 primary.howitzer 单一口径）');

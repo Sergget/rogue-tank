@@ -1247,6 +1247,11 @@ function benchSecondaryInteract(){
     return;
   }
   if(!fireCtx) return;
+  // 序 8 ⑤：自行火炮（主武器 howitzer）——交互键 = 主/副武器模式切换
+  if(player.weapons.primary && player.weapons.primary.type === 'howitzer'){
+    benchToggleSpgModeF();
+    return;
+  }
   // ---- 开关类：一次按键推进一次状态 ----
   if(sec.type === 'missile'){
     if(player._missileActivated){
@@ -1305,6 +1310,19 @@ function benchToggleSecondaryModeF(){
 
 // 榴弹炮模式切换：与 battle 的 toggleHowitzerF **同一共享实现**（js/tank_weapons.js toggleHowitzer），
 // 这里只负责 UI 反馈（日志 + 音效）。
+function benchToggleSpgModeF(){
+  if(!player || player.hp <= 0) return;
+  const tgl = (typeof toggleSpgMode === 'function') ? toggleSpgMode : null;
+  if(!tgl){ pushLog('模式切换不可用（武器模块未能载入）', 'COVER'); return; }
+  const m = tgl(player);
+  playSound('ui');
+  if(m === 'switching'){ pushLog('主/副武器切换中 — 完成前主炮与副武器都不可用', 'COVER'); return; }
+  const sec = (typeof RULES !== 'undefined' && RULES.weapons && typeof RULES.weapons.spgModeSwitchSeconds === 'number') ? RULES.weapons.spgModeSwitchSeconds : 1.5;
+  pushLog(m === 'secondary'
+    ? `切到副武器 — ${sec}s 后副武器运作、可行进满速（主炮曲射停用）`
+    : `切回主武器 — ${sec}s 后主炮曲射可用、行进限速 1/3`, m === 'secondary' ? 'COVER' : 'PEN');
+}
+
 function benchToggleHowitzerF(){
   if(!player || player.hp <= 0) return;
   const sec = player.weapons && player.weapons.secondary;
@@ -1540,6 +1558,8 @@ function update(dt){
   // missile 由 F 激活后逐帧索敌锁定、rocket 逐发队列驱动、其余副武器待机装填递减。
   if(player && player.hp > 0 && player.weapons && player.weapons.secondary && player.weapons.secondary.type !== 'none'){
     const secW = player.weapons.secondary;
+    // 序 8 ⑤：自行火炮主/副武器模式切换计时（切换完成后副武器才上线）
+    if(typeof updateSpgMode === 'function') updateSpgMode(player, dt);
     if(isBenchAutoSecondary(secW.type)){
       if(typeof updateSecondaryWeapon === 'function') updateSecondaryWeapon(player, dt, fireCtx);
     } else if(secW.type === 'missile' && player._missileActivated && typeof updateMissileLock === 'function'){

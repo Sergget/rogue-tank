@@ -1,0 +1,179 @@
+{
+  "id": "BMPT",
+  "class": "medium",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "double_barrel",
+      "stats": {
+        "damageMult": 0.22,
+        "penMult": 0.8,
+        "reloadMult": 0.6
+      }
+    },
+    "secondary": {
+      "type": "missile_wire",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 3,
+  "traverseLimit": 180,
+  "maxSpeed": 125,
+  "turnRate": 2,
+  "turretTurnRate": 2.4,
+  "weight": 48,
+  "enginePower": 700,
+  "hp": 110,
+  "penetration": 125,
+  "damage": 50,
+  "reload": 1.5,
+  "shellSpeed": 1300,
+  "heightClass": "medium",
+  "trackWidth": 7,
+  "trackOffset": -2,
+  "spreadMult": 1.1,
+  "aimSpeed": 2.2,
+  "texture": "paint_soviet",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 85,
+    "width": 7,
+    "muzzle": "single",
+    "evac": {
+      "style": "none",
+      "pos": 0
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 0
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 20
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        34,
+        -9
+      ],
+      [
+        30,
+        -16
+      ],
+      [
+        -20,
+        -16
+      ],
+      [
+        -34,
+        -11
+      ],
+      [
+        -34,
+        11
+      ],
+      [
+        -20,
+        16
+      ],
+      [
+        30,
+        16
+      ],
+      [
+        34,
+        9
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 95,
+      "side": 55,
+      "rear": 40
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        17,
+        -7
+      ],
+      [
+        10,
+        -14
+      ],
+      [
+        -12,
+        -14
+      ],
+      [
+        -17,
+        -8
+      ],
+      [
+        -17,
+        8
+      ],
+      [
+        -12,
+        14
+      ],
+      [
+        10,
+        14
+      ],
+      [
+        17,
+        7
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 80,
+      "side": 50,
+      "rear": 35
+    },
+    "pivot": {
+      "dx": 4,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 2,
+      "dy": 0
+    }
+  }
+}

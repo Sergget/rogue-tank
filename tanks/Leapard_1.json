@@ -1,5 +1,10 @@
 {
   "id": "Leapard_1",
+  "class": "medium",
+  "weapons": {
+    "primary": { "type": "standard", "stats": {} },
+    "secondary": { "type": "rws", "stats": {} }
+  },
   "passiveSlots": 2,
   "traverseLimit": 180,
   "maxSpeed": 140,

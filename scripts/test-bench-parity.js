@@ -129,6 +129,8 @@ const DRIVER_HOME = {
   fireActiveSecondary: 'tank_weapons.js',
   toggleHowitzer: 'tank_weapons.js',
   isHowitzerMode: 'tank_weapons.js',
+  toggleSpgMode: 'tank_weapons.js',      // 序 8 ⑤（§4.231）：自行火炮主/副武器模式切换
+  updateSpgMode: 'tank_weapons.js',
   updateDrones: 'tank_drone.js',
   clearDrones: 'tank_drone.js',
   spawnDrone: 'tank_drone.js',
@@ -164,6 +166,25 @@ ok(!/\bupdateReactiveArmorRearm\s*\(/.test(benchNoComments),
    '负向：bench 不得再调用 updateReactiveArmorRearm（浏览器侧不存在的 Node 别名）');
 ok(/\bupdateEmergencyShieldRearm\s*\(/.test(benchNoComments),
    'bench 改用浏览器可达的 updateEmergencyShieldRearm（与 battle 同源）');
+
+// ---------- 段③（2026-12-26）：线导导弹的「逐帧引导」接线形状 ----------
+// 规格 abilities-secondary.md：「飞行方向由鼠标持续引导（shooter._secondaryTargetPos 每帧更新）」。
+// 实现链路：发射时 _secondaryTargetPos 存的是 fireCtx.mouseWorld **同一个对象**（tank_weapons.js
+//   missile_wire 分支 `t._secondaryTargetPos = target`），页面 mousemove 只**原地**改 x/y、不换对象
+//   ⇒ stepShells 每帧读到的都是当前鼠标位置。任一环被改成「换对象 / 传拷贝」，线导会静默退化成
+//   「只认发射点」。本段锁两页的形状（行为本身由 scripts/test-fire.js 9k 段锁）。
+{
+  const strip = (src) => src.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\/[^\n]*/g, '');
+  for (const [name, src] of [['battle', battle], ['bench', bench]]) {
+    const s = strip(src);
+    ok(/\bmouseWorld\.x\s*=\s*p\.x\s*;/.test(s) && /\bmouseWorld\.y\s*=\s*p\.y\s*;/.test(s),
+       `段③ ${name}：mousemove 原地更新 mouseWorld.x/y（不换对象）`);
+    ok(!/\bmouseWorld\s*=\s*\{/.test(s.replace(/let mouseWorld = \{[^}]*\};/, '')),
+       `负向：${name} 不得把 mouseWorld 重新赋值成新对象（会让线导只认发射点）`);
+    ok(/(^|\n)\s*mouseWorld\s*,/.test(s),
+       `段③ ${name}：fireCtx 以引用透传 mouseWorld（裸键，非拷贝）`);
+  }
+}
 
 console.log('test-bench-parity: 完成所有检查');
 if(fails === 0) console.log('test-bench-parity: 全部通过');

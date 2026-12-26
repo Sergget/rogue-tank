@@ -803,8 +803,21 @@ ok(W.WEAPON_DEFAULTS.primary.howitzer.moveSpeedRatio === 1/3,
   const pWire=mkP('missile_wire');
   pWire.secondaryReloadT=0;
   global.entities=[pWire,ENEMY];
-  ok(F.tryFireSecondary(mkCtx(pWire,{x:400,y:200}))===true && global.shells.length===1 && global.shells[0].mode==='wire',
+  const wireMouse={x:400,y:200};
+  ok(F.tryFireSecondary(mkCtx(pWire,wireMouse))===true && global.shells.length===1 && global.shells[0].mode==='wire',
     '9k tryFireSecondary+missile_wire 击发（线导 mode=wire）');
+  // 线导持续引导（规格 abilities-secondary.md：「飞行方向由鼠标持续引导」）：页面把 mouseWorld
+  //   对象**原地**更新（mousemove 只改 x/y、不换对象），发射时 _secondaryTargetPos 存的就是这个
+  //   引用 ⇒ stepShells 每帧读到的都是当前鼠标位置。锁住该链路：改鼠标点 → 导弹航向跟着转。
+  const wireShell=global.shells[0];
+  ok(pWire._secondaryTargetPos===wireMouse, '9k 线导瞄准点与鼠标对象同一引用（页面原地更新即逐帧生效）');
+  const wireH0=Math.atan2(wireShell.dy,wireShell.dx);
+  wireMouse.x=pWire.x; wireMouse.y=pWire.y+400;            // 鼠标移到正下方（y 向下为正；向上会飞出世界边界）
+  const wireStepCtx={ worldW:4000, worldH:4000, random:()=>0.5 };
+  for(let i=0;i<20 && !wireShell.dead;i++){ F.stepShells(0.05,wireStepCtx); }
+  const wireH1=Math.atan2(wireShell.dy,wireShell.dx);
+  ok(!wireShell.dead && wireH1>wireH0+0.5,
+    '9k 鼠标移到正下方后导弹航向跟着转（'+wireH0.toFixed(2)+' → '+wireH1.toFixed(2)+' rad）');
 }
 
 // ===== #A27（2026-09-15）HE-VT（proximity_he）飞行回归：近炸引信分支必须每帧推进弹体 =====

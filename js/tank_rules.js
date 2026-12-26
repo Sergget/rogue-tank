@@ -2144,8 +2144,9 @@ const RULES = {
     //    ① primaryChance/secondaryChance = 分别随机换主炮/装副武器的概率（逐 Boss 独立掷骰）；
     //    ② upgradeChance = 每张升级卡的抽取概率，随遭遇序号按 upgradeChancePerBoss 递增
     //       （后续 Boss 更可能带满），张数上限 upgradeMax。
-    //    消费方：js/tank_cards.js pickBossArmament（纯选择）+ tank_battle.html assignBossArmament
-    //    （经 applyCardEffects 应用，与玩家卡牌同一语义通道）。
+    //    消费方：js/tank_cards.js pickBossPrimaryType（主武器直接选型，序 8 ⑤ §4.232 起不经卡牌）
+    //    + pickBossArmament（副武器安装卡与升级卡的纯选择）+ tank_battle.html assignBossArmament
+    //    （主武器经 installPrimaryWeapon 直接装型，其余经 applyCardEffects 应用）。
     armament: {
       enabled: true,
       primaryChance: 0.9,
@@ -2297,7 +2298,10 @@ const RULES = {
   // ======================= 武器与槽位解耦 (R-1) =======================
   weaponTypes: {
     // #G（2026-09-21）：新增 clip（弹夹炮）——弹夹内 0.7s 固定发际间隔 / 弹夹间 ×3.0 起步整组装填
-    primary: ['standard', 'autocannon', 'double_barrel', 'railgun', 'clip'],
+    primary: ['standard', 'autocannon', 'double_barrel', 'railgun', 'clip',
+      // 序 8 ⑤（2026-12-26 §4.231）：自行火炮主武器类型（车辆固化、恒曲射；**卡牌不可安装**——
+      // 卡牌白名单 WEAPON_PRIMARY_TYPES 不含它；槽位模式载体 howitzer 仍在 secondary）
+      'howitzer'],
     secondary: ['none', 'mortar', 'missile', 'missile_wire', 'rocket', 'mine_layer', 'turret', 'howitzer', 'smoke',
       // 序 8 ④-1（2026-12-25 §4.227）：型别池 6 型里的三型自动塔
       'rws', 'agl', 'sam']
@@ -2310,6 +2314,10 @@ const RULES = {
     // 沿革：原 WEAPON_DEFAULTS.double_barrel.switchSeconds=0.5，且「同步击发装置」卡可改到 0.1、
     //   「交替装填系统」卡可改到 0.05 —— 该卡已删除，交替装填只保留 altReload 语义（epic）。
     doubleBarrelSwitchSeconds: 0.8,
+    // 序 8 ⑤（2026-12-26 §4.231，用户裁定）：自行火炮（主武器类型 howitzer）主/副武器模式切换耗时。
+    //   主武器模式 = 曲射 + 行进限速 1/3；副武器模式 = 副武器运作 + 满速；切换中主/副都不可用。
+    //   占位值 [PLACEHOLDER]，待标定。
+    spgModeSwitchSeconds: 1.5,
     // 用户裁定：「爆发射击（按空格键以固定 0.5s 的短装填时间射出所有弹夹内的炮弹）」。
     clipBurstCycleSeconds: 0.5,
     // 用户裁定：「砰砰炮（主炮射击后 0.8s 再射出 1 发 0.6 倍当前伤害的炮弹）」。

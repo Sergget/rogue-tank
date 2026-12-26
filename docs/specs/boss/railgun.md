@@ -17,7 +17,7 @@
 
 **用户裁定**：「为 boss 使用电磁炮时提供激光炮线动画，为玩家提供 boss 正在使用电磁炮的预警」。
 
-**改前现状（2026-10-22 之前）**：Boss 本体不带 railgun（`bosses/*.json` 只有 `tankId`，武器恒为出厂 standard），只能经**随机武备**装到（`pickBossArmament`，池内 4 张主武器安装卡 ⇒ 走主武器分支时约 1/4）；而 `railChargeProgress` 只是**装填期视觉读数**（画炮身导轨电弧），**开火没有任何蓄力或预警阶段**——AI 判据是「`reloadT<=0` 即发射」。整套机制在 specs 里零口径。
+**改前现状（2026-10-22 之前）**：Boss 本体不带 railgun（`bosses/*.json` 只有 `tankId`，武器恒为出厂 standard），只能经**随机武备**装到（2026-12-26 §4.232 起由 `pickBossPrimaryType` 直接选型，4 个候选型 ⇒ 走主武器分支时约 1/4；此前是 `pickBossArmament` 抽池内 4 张主武器安装卡）；而 `railChargeProgress` 只是**装填期视觉读数**（画炮身导轨电弧），**开火没有任何蓄力或预警阶段**——AI 判据是「`reloadT<=0` 即发射」。整套机制在 specs 里零口径。
 
 ## 沿革（2026-10-26 用户反馈四项）
 

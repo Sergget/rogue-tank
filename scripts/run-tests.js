@@ -31,6 +31,8 @@ const TESTS = [
   'scripts/test-secondary-pool.js',    // 2026-12-25 §4.227：副武器型别池 6 型 + 自动塔攻/防模式（扇区 / 射程两档）
   'scripts/test-smoke-standard.js',    // 2026-12-25 §4.229：smoke 全车标配（G 键，不占副武器槽）+ 三张烟幕卡下架
   'scripts/test-radar.js',             // 2026-12-25 §4.230：反炮兵雷达（方位提示 / 滚窗累计暴露 / 暴露期接战门控 / 四张卡）
+  'scripts/test-core-roster.js',       // 2026-12-26 §4.231：首发 8 台核心档配表（定稿数值 / 限位 / 实例化 / 曲射 / 型别池）
+  'scripts/test-roster-rest.js',       // 2026-12-26 §4.233：其余 15 台新车配表（定稿数值 / 限位 / 实例化 / 主武器规格 / 型别池）
   'scripts/test-hitpart.js',
   'scripts/test-tankcollision.js',
   // 2026-10-19 #AGENT：这两个文件早就在磁盘上却从未登记，属「孤儿测试」——永不执行、坏了没人发现。

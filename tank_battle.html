@@ -1208,6 +1208,8 @@ function secondaryInteract(){
     return;
   }
   if(!fireCtx) return;   // 战斗外无 fireCtx（HUD 按钮也仅在战斗态显示）
+  // 序 8 ⑤（§4.231，用户裁定）：自行火炮（主武器 howitzer）——交互键 = 主/副武器模式切换。
+  if(player.weapons && player.weapons.primary && player.weapons.primary.type === 'howitzer'){ toggleSpgModeF(); return; }
   // #E5（2026-09-20）锁定制反坦克导弹：激活索敌 → 锁定 → 锁定后立即发射；再按一次取消。
   if(sec.type === 'missile'){ tryActivateMissileLock(); return; }
   // #E4（2026-09-20）布雷器：第一次显示雷场预形态，再按一次确认 → 4s 后生成雷场。
@@ -1245,6 +1247,21 @@ window.addEventListener('keydown', (e) => {
   if(inMenuState() || statusOpen || devOpen) return;
   secondaryInteract();
 });
+
+// 序 8 ⑤（§4.231，用户裁定）：自行火炮的主/副武器模式切换（右键 / F）——状态与耗时在
+// js/tank_weapons.js 的 toggleSpgMode / updateSpgMode，这里只做 UI 反馈。
+function toggleSpgModeF(){
+  if(!player || player.hp <= 0) return;
+  const tgl = (typeof toggleSpgMode === 'function') ? toggleSpgMode : null;
+  if(!tgl){ pushLog('模式切换不可用（武器模块未能载入）', 'COVER'); return; }
+  const m = tgl(player);
+  playSound('ui');
+  if(m === 'switching'){ pushLog('主/副武器切换中 — 完成前主炮与副武器都不可用', 'COVER'); return; }
+  const sec = (typeof RULES !== 'undefined' && RULES.weapons && typeof RULES.weapons.spgModeSwitchSeconds === 'number') ? RULES.weapons.spgModeSwitchSeconds : 1.5;
+  pushLog(m === 'secondary'
+    ? `切到副武器 — ${sec}s 后副武器运作、可行进满速（主炮曲射停用）`
+    : `切回主武器 — ${sec}s 后主炮曲射可用、行进限速 1/3`, m === 'secondary' ? 'COVER' : 'PEN');
+}
 
 // #X5：榴弹炮曲射/直射切换（F 单次按下 = 一次切换）。
 // 模式状态由 js/tank_weapons.js 的 toggleHowitzer 单一定义（切到直射时清 _howitzerBurst），
@@ -2660,6 +2677,8 @@ function spawnBossFromDef(bossDef, node, opts){
   //   随机换主炮 / 装副武器，并随机挂 1~2 张对应类型的升级卡。此前 Boss 恒为标准主炮 + 空副武器，
   //   主/副武器安装卡与升级卡对 Boss 完全不可见。选择逻辑在 js/tank_cards.js pickBossArmament，
   //   施加走 applyCardEffects —— 与玩家卡牌**同一语义通道**（换装重置 stats 基线、升级仅同型合并）。
+  //   序 8 ⑤（2026-12-26 §4.232）：主武器安装卡下架后，主武器改为**直接选型**（pickBossPrimaryType
+  //   + installPrimaryWeapon，不经卡牌）；副武器安装卡与升级卡仍走卡池。
   assignBossArmament(bossEntity, bossNumber);
   // #W-J（2026-10-20）：Boss 主武器专属数值覆写（机炮 maxRange 900 → RULES.boss.tuning.autocannonRange）
   //   ⚠️ 必须在 assignBossArmament **之后**：武器安装会重建 weapons.primary.stats，
@@ -2671,7 +2690,8 @@ function spawnBossFromDef(bossDef, node, opts){
   return bossEntity;
 }
 
-// #U39：Boss 随机武备施加。cards 为 pickBossArmament 选出的卡（已含安装卡与升级卡，按序）。
+// #U39：Boss 随机武备施加。主武器由 pickBossPrimaryType 直接选型（序 8 ⑤ §4.232 起不经卡牌）；
+// cards 为 pickBossArmament 选出的卡（副武器安装卡与升级卡，按序）。
 // 与玩家侧差异：不改 boss._cardApplyCount（Boss 属性独立、不存在跨局残留），
 // 且安装/升级失败静默跳过（不写日志噪音）。
 function assignBossArmament(boss, bossNumber){
@@ -2680,21 +2700,23 @@ function assignBossArmament(boss, bossNumber){
   if(!pool.length) return [];                       // 卡池尚未加载（Boss 模式下首帧前已 fetch 完成）
   const picker = (typeof pickBossArmament === 'function') ? pickBossArmament : null;
   if(!picker) return [];
-  const picked = picker(pool, { bossNumber: bossNumber || 0 });
+  const pickedPrimary = (typeof pickBossPrimaryType === 'function') ? pickBossPrimaryType({ bossNumber: bossNumber || 0 }) : null;
+  if(pickedPrimary && typeof installPrimaryWeapon === 'function') installPrimaryWeapon(boss, pickedPrimary);
+  const picked = picker(pool, { bossNumber: bossNumber || 0, primaryType: pickedPrimary });
   const applied = [];
   for(const card of picked){
     if(!card) continue;
     const res = applyCardEffects(boss, card) || [];
     if(res.length) applied.push(card);
   }
-  if(applied.length){
+  if(applied.length || pickedPrimary){
     const names = applied.map(c => c.name || c.id).join('、');
     const w = boss.weapons || {};
     const pType = (w.primary && w.primary.type) || 'standard';
     const sType = (w.secondary && w.secondary.type) || 'none';
     const P_LABEL = { standard:'标准主炮', autocannon:'速射机炮', double_barrel:'双联火炮', railgun:'电磁轨道炮', clip:'弹夹炮' };
     const S_LABEL = { none:'无', turret:'副炮塔', mortar:'车载迫击炮', missile:'锁定式导弹', missile_wire:'线导式导弹', rocket:'火箭巢', mine_layer:'布雷器', howitzer:'榴弹炮（曲射）', rws:'自动机枪塔', agl:'自动榴弹枪塔', sam:'自动导弹塔' };
-    pushLog(`BOSS 武备：${P_LABEL[pType] || pType} + ${S_LABEL[sType] || sType}｜改装 ${names}`, 'CRIT');
+    pushLog(`BOSS 武备：${P_LABEL[pType] || pType} + ${S_LABEL[sType] || sType}${names ? '｜改装 ' + names : ''}`, 'CRIT');
   }
   return applied;
 }
@@ -4901,10 +4923,8 @@ function drawRewardCards(){
       stats: player.stats, cardEffects: player.cardEffects || [] },
     guaranteeAmmoUpgrade: pendingLootRounds > 0,   // #S5：Boss 追加轮必含 1 张弹种升级选项
     guaranteeSkillCard: pendingLootRounds > 0,      // #10：Boss 追加轮必含 1 张技能卡
-    // #U27/#U28（2026-10-17）：Boss 追加轮必含 1 张主武器安装卡 +（未装副武器时）1 张
-    //   副武器安装卡——原权重抽样下主武器 4 张 epic 安装卡期望 0.3 张/轮，实测 3 轮 0/3，
-    //   「换炮」构筑在 Boss 链几乎不可见。
-    guaranteePrimaryInstall: pendingLootRounds > 0,
+    // #U28（2026-10-17）：Boss 追加轮（未装副武器时）必含 1 张副武器安装卡。
+    //   #U27 的「必含 1 张主武器安装卡」已于序 8 ⑤（§4.232）随主武器安装卡下架一并移除。
     guaranteeSecondaryInstall: pendingLootRounds > 0,
     // 稀有度保底：按配比「至少 N 张」（Boss 轮 = legendary 1 / epic 2）；
     // 权重覆盖：Boss 轮抬高非普通卡占比，其余槽位自由抽取。
@@ -7601,6 +7621,8 @@ function update(dt){
   // 其余副武器由 右键 / F 点按击发，待机装填计时 secondaryReloadT 恒递减（与主炮 reloadT 对称）。
   if(!isClearing && player && player.hp > 0 && player.weapons && player.weapons.secondary && player.weapons.secondary.type !== 'none'){
     const secW = player.weapons.secondary;
+    // 序 8 ⑤：自行火炮主/副武器模式切换计时（切换完成后副武器才上线）
+    if(typeof updateSpgMode === 'function') updateSpgMode(player, dt);
     if(isAutoSecondaryType(secW.type)){
       if(typeof updateSecondaryWeapon === 'function') updateSecondaryWeapon(player, dt, fireCtx);
     } else if(secW.type === 'rocket' && player._rocketBurst && typeof updateRocketBurst === 'function'){
@@ -7826,7 +7848,14 @@ function update(dt){
         const target = (e.team === 'ally')
           ? allyFireTargetFor(e, aiCtx)
           : (aiCtx.engageTarget || player);
-        if(target && target.hp > 0) fireTank(e, target, 'auto', fireCtx);
+        if(target && target.hp > 0){
+          // 序 8 ⑤：曲射手（主武器 howitzer / 槽位模式载体）的落点取**目标位置**——fireCtx.aimPoint
+          //   是玩家的鼠标世界坐标，AI 射手沿用它会打到鼠标处。直射弹道不读 aimPoint，零影响。
+          const _aiFireCtx = (typeof isHowitzerMode === 'function' && isHowitzerMode(e))
+            ? Object.assign({}, fireCtx, { aimPoint: { x: target.x, y: target.y } })
+            : fireCtx;
+          fireTank(e, target, 'auto', _aiFireCtx);
+        }
       }
       // 2026-09-15 W6：autocannon 热量冷却驱动（敌人/友军同 player 路径）
       // 2026-09-15 W4：双管每管独立装填计时驱动
@@ -7847,6 +7876,7 @@ function update(dt){
       if(typeof updateSecondaryWeapon === 'function' && e.weapons && e.weapons.secondary && e.weapons.secondary.type !== 'none'){
         updateSecondaryWeapon(e, dt, fireCtx);
       }
+      if(typeof updateSpgMode === 'function') updateSpgMode(e, dt);
     }
   }
 
@@ -8788,7 +8818,18 @@ function updateBottomHud(){
   // 装填中优先显示秒数（锁定态只在装填就绪后才可能出现）
   // #X5：榴弹炮的 F 是模式开关，与装填无关 ⇒ 模式角标不受装填计时压制（否则切模式后角标消失）
   const secIsHowitzer = hasSec && secW.type === 'howitzer';
-  cd('cdF', secRl > 0 ? secRl.toFixed(1) : ((isLockMissile || secIsHowitzer) ? fBadge : ''), secRl > 0 && !secIsHowitzer);
+  // 序 8 ⑤：自行火炮的交互键 = 主/副武器模式开关（角标显示 主 / 副 / 切换中，不受副武器装填计时压制）
+  const secIsSpg = !!(player.weapons && player.weapons.primary && player.weapons.primary.type === 'howitzer');
+  if(secIsSpg){
+    const m = (typeof spgModeOf === 'function') ? spgModeOf(player) : 'primary';
+    fBadge = m === 'primary' ? '主' : (m === 'secondary' ? '副' : '…');
+    btnF.title = m === 'primary'
+      ? '自行火炮（主武器模式）：左键/空格曲射、行进限速 1/3；按 右键 / F 切到副武器（切换需时间）'
+      : (m === 'secondary'
+        ? '自行火炮（副武器模式）：副武器运作、满速行驶，主炮不可击发；按 右键 / F 切回主武器（切换需时间）'
+        : '自行火炮：主/副武器切换中 — 完成前主炮与副武器都不可用');
+  }
+  cd('cdF', (secRl > 0 && !secIsSpg) ? secRl.toFixed(1) : ((isLockMissile || secIsHowitzer || secIsSpg) ? fBadge : ''), secRl > 0 && !secIsHowitzer && !secIsSpg);
 
   // #U42（2026-10-19）：btnG/btnH 显隐与冷却角标删除——G/H 专属键退役（同 #H3 删 btnV/cdV 先例），
   //   artillery/shield 的常显入口与冷却角标统一走技能池槽 skillSlot1~3（下段渲染）。

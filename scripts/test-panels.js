@@ -131,6 +131,42 @@ console.log('applyCardToTank + clearCardsFromTank:');
   ok(info2.removedMods === 0 && info2.removedEffects === 0, 'clearCardsFromTank idempotent on clean tank');
 }
 
+console.log('clearCardsFromTank 基线武器还原（§4.232）：');
+{
+  const MISSILE = { id: 'weapon_secondary_missile', name: '副武器：反坦克导弹',
+    effects: [{ type: 'weapon', action: 'install', slot: 'secondary', weaponType: 'missile',
+      statOverrides: { guided: true, reload: 12, damage: 140 } }] };
+  // 车型带 weapons（2S19 式：howitzer + rws）→ 清卡必须回到摄入基线
+  const t = playerTank();
+  MD.applyTankConfig(t, { weapons: { primary: { type: 'howitzer' }, secondary: { type: 'rws', stats: { range: 800 } } } });
+  ok(t._baseWeapons && t._baseWeapons.primary.type === 'howitzer' && t._baseWeapons.secondary.type === 'rws',
+    'applyTankConfig 写入基线武器快照');
+  applyCardEffects(t, MISSILE);
+  ok(t.weapons.secondary.type === 'missile', '副武器安装卡替换已装副武器（前置）');
+  t._dbState = { stale: true };
+  const info = P.clearCardsFromTank(t);
+  ok(info.removedEffects === 1, '清卡移除 1 条 cardEffects');
+  ok(t.weapons.primary.type === 'howitzer' && t.weapons.secondary.type === 'rws'
+    && t.weapons.secondary.stats.range === 800, '清卡后回到车型基线（主/副都不被抹成 standard/none）');
+  ok(t._dbState === null, '派生缓存随武器还原失效');
+  ok(t.weapons !== t._baseWeapons && t.weapons.secondary !== t._baseWeapons.secondary,
+    '还原出的是副本，不与基线快照共享引用');
+  t.weapons.secondary.stats.range = 1;
+  ok(t._baseWeapons.secondary.stats.range === 800, '后续改写不污染基线快照');
+  // spec 不带 weapons → 基线 = standard/none
+  const d = playerTank();
+  MD.applyTankConfig(d, {});
+  ok(d._baseWeapons.primary.type === 'standard' && d._baseWeapons.secondary.type === 'none',
+    'spec 不带 weapons 时基线 = standard/none');
+  // 负向：无基线快照的旧实体 / 测试桩退回 standard/none
+  const legacy = playerTank();
+  applyCardEffects(legacy, MISSILE);
+  ok(legacy.weapons.secondary.type === 'missile' && !legacy._baseWeapons, '负向前置：无快照实体已装上副武器');
+  P.clearCardsFromTank(legacy);
+  ok(legacy.weapons.primary.type === 'standard' && legacy.weapons.secondary.type === 'none',
+    '负向：无基线快照时退回 standard/none');
+}
+
 console.log('spawnEnemyAt + buildTankDataVM + liveEnemies:');
 {
   EN.entities.length = 0;

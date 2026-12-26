@@ -1,0 +1,175 @@
+{
+  "id": "Challenger_2",
+  "class": "heavy",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "standard",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "rws",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 3,
+  "traverseLimit": 180,
+  "maxSpeed": 115,
+  "turnRate": 2,
+  "turretTurnRate": 2.3,
+  "weight": 62,
+  "enginePower": 1200,
+  "hp": 125,
+  "penetration": 170,
+  "damage": 60,
+  "reload": 2,
+  "shellSpeed": 1550,
+  "heightClass": "heavy",
+  "trackWidth": 7,
+  "trackOffset": -2,
+  "spreadMult": 0.85,
+  "aimSpeed": 2.2,
+  "texture": "camo_nato",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 165,
+    "width": 12,
+    "muzzle": "none",
+    "evac": {
+      "style": "slotted",
+      "pos": 30
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 45
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 24
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        35,
+        -10
+      ],
+      [
+        30,
+        -16
+      ],
+      [
+        -24,
+        -16
+      ],
+      [
+        -35,
+        -12
+      ],
+      [
+        -35,
+        12
+      ],
+      [
+        -24,
+        16
+      ],
+      [
+        30,
+        16
+      ],
+      [
+        35,
+        10
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 135,
+      "side": 85,
+      "rear": 50
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        20,
+        -8
+      ],
+      [
+        14,
+        -16
+      ],
+      [
+        -14,
+        -16
+      ],
+      [
+        -20,
+        -10
+      ],
+      [
+        -20,
+        10
+      ],
+      [
+        -14,
+        16
+      ],
+      [
+        14,
+        16
+      ],
+      [
+        20,
+        8
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 175,
+      "side": 100,
+      "rear": 55
+    },
+    "pivot": {
+      "dx": 6,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 4,
+      "dy": 0
+    }
+  }
+}

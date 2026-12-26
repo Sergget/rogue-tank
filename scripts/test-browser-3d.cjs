@@ -139,8 +139,12 @@ async function ensureServer() {
     check('主炮开火（炮弹入列或进入装填）', fired.ok && (fired.after > fired.before || fired.reloadT > 0),
       JSON.stringify(fired));
 
-    // 连续开火：装填完成后必须能再次击发（R1 曾因主循环不递减 reloadT 只能打一发）
-    await wait(1800);
+    // 连续开火：装填完成后必须能再次击发（R1 曾因主循环不递减 reloadT 只能打一发）。
+    //   按游戏内 reloadT 判「装填完成」，不靠固定墙钟——换车型（装填变长）或帧率抖动时固定等待会误判。
+    await page.waitForFunction(() => {
+      const p = window.__TEST3D__.player();
+      return !!p && p.reloadT <= 0;
+    }, null, { timeout: 15000 }).catch(() => {});
     const fired2 = await page.evaluate(() => {
       const p = window.__TEST3D__.player();
       const es = window.__TEST3D__.entities().filter(e => e.team === 'enemy' && e.hp > 0);

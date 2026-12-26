@@ -48,7 +48,7 @@
 | `loot` | `score` / `cards` / `cardRarity` | 见 [行为与弱点 · 战利品链](./behavior.md#boss-战利品奖励链) |
 | （`tuning` 块，可选） | 覆盖 `RULES.boss.tuning` 缺省 | 见 [数值倍率 · tuning 表](./scaling.md#rulesbosstuning-现行真值) |
 
-> **⚠️ 不要在 `bosses/*.json` 里塞 `weapons`**——`validateBoss` 不认，会被静默忽略。Boss 主/副武器由 `pickBossArmament` 随机分配（见 [行为与弱点 · 随机武备](./behavior.md#boss-随机武备)）。
+> **⚠️ 不要在 `bosses/*.json` 里塞 `weapons`**——`validateBoss` 不认，会被静默忽略。Boss 主武器由 `pickBossPrimaryType` 直接选型、副武器与升级卡由 `pickBossArmament` 随机分配（§4.232）（见 [行为与弱点 · 随机武备](./behavior.md#boss-随机武备)）。
 
 ## 相关页面
 - [运行时机制](./runtime.md) — `makeBossEntity` / `applyBossStage` / `updateBossStage`

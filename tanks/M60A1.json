@@ -1,0 +1,165 @@
+{
+  "id": "M60A1",
+  "class": "medium",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "standard",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "rws",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 2,
+  "traverseLimit": 180,
+  "maxSpeed": 120,
+  "turnRate": 2.1,
+  "turretTurnRate": 2.3,
+  "weight": 46,
+  "enginePower": 750,
+  "hp": 85,
+  "penetration": 155,
+  "damage": 50,
+  "reload": 1.6,
+  "shellSpeed": 1500,
+  "heightClass": "medium",
+  "trackWidth": 6,
+  "trackOffset": -1,
+  "spreadMult": 0.95,
+  "aimSpeed": 2.1,
+  "texture": "camo_nato",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 150,
+    "width": 12,
+    "muzzle": "none",
+    "evac": {
+      "style": "long",
+      "pos": 29
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 45
+    },
+    "mantlet": {
+      "style": "collar",
+      "pos": 2,
+      "width": 30
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        33,
+        -9
+      ],
+      [
+        28,
+        -15
+      ],
+      [
+        -33,
+        -15
+      ],
+      [
+        -33,
+        15
+      ],
+      [
+        28,
+        15
+      ],
+      [
+        33,
+        9
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 75,
+      "side": 45,
+      "rear": 30
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        15,
+        -6
+      ],
+      [
+        10,
+        -14
+      ],
+      [
+        -11,
+        -14
+      ],
+      [
+        -15,
+        -8
+      ],
+      [
+        -15,
+        8
+      ],
+      [
+        -11,
+        14
+      ],
+      [
+        10,
+        14
+      ],
+      [
+        15,
+        6
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 95,
+      "side": 60,
+      "rear": 30
+    },
+    "pivot": {
+      "dx": 5,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 2,
+      "dy": 0
+    }
+  }
+}

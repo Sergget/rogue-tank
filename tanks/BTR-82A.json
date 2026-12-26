@@ -1,0 +1,155 @@
+{
+  "id": "BTR-82A",
+  "class": "light",
+  "availability": {
+    "player": true,
+    "ally": false,
+    "enemy": false
+  },
+  "weapons": {
+    "primary": {
+      "type": "autocannon",
+      "stats": {}
+    },
+    "secondary": {
+      "type": "agl",
+      "stats": {}
+    }
+  },
+  "passiveSlots": 2,
+  "traverseLimit": 180,
+  "maxSpeed": 160,
+  "turnRate": 2.9,
+  "turretTurnRate": 3.2,
+  "weight": 14,
+  "enginePower": 300,
+  "hp": 55,
+  "penetration": 100,
+  "damage": 38,
+  "reload": 1.5,
+  "shellSpeed": 1250,
+  "heightClass": "light",
+  "trackWidth": 4,
+  "trackOffset": 0,
+  "spreadMult": 1.2,
+  "aimSpeed": 2.3,
+  "texture": "paint_soviet",
+  "appearance": {
+    "engineDeck": {
+      "style": "standard",
+      "dx": 0,
+      "dy": 0
+    }
+  },
+  "sprite": {
+    "enabled": false
+  },
+  "barrel": {
+    "len": 70,
+    "width": 7,
+    "muzzle": "single",
+    "evac": {
+      "style": "none",
+      "pos": 0
+    },
+    "jacket": {
+      "len": 0,
+      "pos": 0
+    },
+    "mantlet": {
+      "style": "box",
+      "pos": 0,
+      "width": 14
+    }
+  },
+  "hull": {
+    "verts": [
+      [
+        30,
+        -6
+      ],
+      [
+        18,
+        -13
+      ],
+      [
+        -30,
+        -13
+      ],
+      [
+        -30,
+        13
+      ],
+      [
+        18,
+        13
+      ],
+      [
+        30,
+        6
+      ]
+    ],
+    "faces": [
+      "front",
+      "side",
+      "rear",
+      "side",
+      "front",
+      "front"
+    ],
+    "armor": {
+      "front": 40,
+      "side": 25,
+      "rear": 15
+    }
+  },
+  "turret": {
+    "verts": [
+      [
+        10,
+        -5
+      ],
+      [
+        -1,
+        -9
+      ],
+      [
+        -10,
+        -6
+      ],
+      [
+        -10,
+        6
+      ],
+      [
+        -1,
+        9
+      ],
+      [
+        10,
+        5
+      ]
+    ],
+    "faces": [
+      "side",
+      "side",
+      "rear",
+      "side",
+      "side",
+      "front"
+    ],
+    "armor": {
+      "front": 55,
+      "side": 35,
+      "rear": 15
+    },
+    "pivot": {
+      "dx": 4,
+      "dy": 0
+    },
+    "axis": {
+      "dx": 0,
+      "dy": 0
+    }
+  }
+}

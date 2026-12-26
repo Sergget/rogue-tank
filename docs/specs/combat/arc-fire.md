@@ -38,6 +38,15 @@
 
 **交互键语义（2026-10-20 #X5 订正；2026-12-25 序 8 ④-2：右键 / F）**：右键 / F = **曲射/直射模式开关**（走原生边沿，见 [技能与副武器 · 副武器交互的边沿口径](./abilities-secondary.md#副武器交互的边沿口径右键-f)），**不承担发射**；射击全部走主炮入口（左键/空格）。~~此前本节记为「F 键不响应（`tryFireSecondary` 对 howitzer 直接 return false）」~~——该表述在 2026-10-20 之前成立（当时 howitzer 恒曲射、无模式开关），#X5 起 F 有了开关职责故改写；「不承担发射」这一点两版一致。
 
+> **迁移注记（2026-12-26，序 8 ⑤ §4.231）：主武器类型 `howitzer`（自行火炮）**。车辆 JSON 写 `weapons.primary.type === 'howitzer'`（首发车型 2S19）时：
+>
+> - `isHowitzerMode(t)` 只在**主武器模式**为 true；副武器模式与切换中主炮都不可击发（`fireTank` / `tryFire` 以 `spg-mode` 拒绝）。
+> - **主/副武器模式**（用户 2026-12-26 裁定）：主武器模式 = 主炮曲射 + 行进限速 1/3；副武器模式 = 副武器运作 + 满速行驶。右键 / F = 模式切换（`toggleSpgMode`），**切换需要时间**（`RULES.weapons.spgModeSwitchSeconds`，占位 1.5s）；切换中主/副都不可用、仍限速，再按无效。判据 `spgModeOf(t)`（`primary` / `secondary` / `switching`），计时 `updateSpgMode(t, dt)` 逐帧调用，限速判据 `spgSpeedLimited(t)`。
+> - 曲射分支的参数覆盖读 **`primary.stats`**（槽位模式载体仍读 `secondary.stats`）；`updateHowitzerBurst` 追发队列的整组装填同源。
+> - 结算语义与上表完全相同：弹种恒 `he`、`tank.base` 通道、4 × 主炮 base 精度；曲射主路径装填 = `base.reload × 1.0`（不吃 `WEAPON_DEFAULTS.primary.howitzer.reloadMult`）。
+> - `RULES.weaponTypes.primary` 登记 `howitzer`；卡牌白名单 `WEAPON_PRIMARY_TYPES` 仍不含它。
+> - 曲射升级卡（阔域弹幕 / 急速射）的资格仍要求副武器槽 howitzer ⇒ 自行火炮当前吃不到。
+
 ## 曲射弹越障契约
 
 （原 §3.2c，`isArc` 弹的帧处理，2026-10-20 #Y1 现行口径）

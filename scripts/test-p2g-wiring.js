@@ -473,5 +473,62 @@ ok(plan3.every(p => p.x === 1500), '守军模式·末波：无一辆前出');
 RULES.encounter.garrisonMode = gm;
 ok(RULES.encounter.garrisonMode === gm, `RULES 已还原为进程默认值 ${gm}（不污染后续断言）`);
 
+// ===========================================================================
+// 11. 出口解耦判据：**执行页面原函数 garrisonSoftlockEscaped**（#AB19 覆盖缺口②，2026-12-26）
+//     第 8 段测的是手写复刻；本段用 vm 抽取 tank_battle.html 的函数原文执行，
+//     逐条件验证现行裁定（2026-11-01 P2-G 裁定 4）的行为，并把 #AB19 的缺口写成**特征化断言**：
+//     「已点亮但未兜底的守军 ⇒ 当前判据不解锁」——裁定若放宽，本条必须同步改。
+// ===========================================================================
+section('11. 出口解耦判据（页面原函数 garrisonSoftlockEscaped，vm 抽取原文）');
+function extractFn(name) {
+  const s = HTML.indexOf(`function ${name}(`);
+  if (s < 0) return null;
+  const e = HTML.indexOf('\n}', s);
+  return e > s ? HTML.slice(s, e + 2) : null;
+}
+const srcSoft = extractFn('garrisonSoftlockEscaped');
+const srcIsG = extractFn('isGarrisonUnit');
+ok(!!srcSoft && !!srcIsG && /garrisonFallbackApplied\s*!==\s*true/.test(srcSoft),
+  '成功抽取页面原函数 garrisonSoftlockEscaped / isGarrisonUnit 原文（含判据 ③）');
+const mkSoftSandbox = (ents) => ({ RULES, entities: ents, Number, Math, JSON, console });
+const runSoft = (ents, src) => {
+  const sb = mkSoftSandbox(ents);
+  vm.createContext(sb);
+  vm.runInContext((src || srcSoft) + '\n' + srcIsG, sb);
+  return sb.garrisonSoftlockEscaped();
+};
+const softFoe = (id, over) => Object.assign({ id, team: 'enemy', hp: 100, garrison: true }, over || {});
+const savedMode = RULES.encounter.garrisonMode, savedSec = RULES.encounter.garrisonFallbackSeconds;
+const softCase = (mode, sec, ents, src) => {
+  RULES.encounter.garrisonMode = mode; RULES.encounter.garrisonFallbackSeconds = sec;
+  const r = runSoft(ents, src);
+  RULES.encounter.garrisonMode = savedMode; RULES.encounter.garrisonFallbackSeconds = savedSec;
+  return r;
+};
+const sFresh = [softFoe('n1'), softFoe('n2')];
+ok(softCase(false, 20, sFresh.map(e => Object.assign({}, e, { garrisonFallbackApplied: true }))) === false,
+  '① garrisonMode=false ⇒ 不解锁（零回归总门）');
+ok(softCase(true, 0, sFresh.map(e => Object.assign({}, e, { garrisonFallbackApplied: true }))) === false,
+  '② 兜底关闭（seconds=0）⇒ 不解锁');
+ok(softCase(true, NaN, sFresh.map(e => Object.assign({}, e, { garrisonFallbackApplied: true }))) === false,
+  '② garrisonFallbackSeconds 非数值 ⇒ 不解锁');
+ok(softCase(true, 20, sFresh) === false,
+  '③ 守军尚未被兜底注入 ⇒ 不解锁（防开局直奔出口跳过内容）');
+ok(softCase(true, 20, sFresh.map(e => Object.assign({}, e, { garrisonFallbackApplied: true }))) === true,
+  '③ 存活守军全部已兜底注入 ⇒ 解锁（软锁逃生门生效）');
+ok(softCase(true, 20, [softFoe('vanguard1', { garrison: false, garrisonFallbackApplied: true })]) === false,
+  '场上只剩前锋（无守军）⇒ 不误解锁');
+ok(softCase(true, 20, [softFoe('n1', { garrisonFallbackApplied: true }), softFoe('n2', { hp: 0 })]) === true,
+  '已阵亡的守军不参与判据（存活守军全部已兜底 ⇒ 解锁）');
+ok(softCase(true, 20, [softFoe('n1', { garrisonFallbackApplied: true }), softFoe('n2', { aiEngaged: true })]) === false,
+  '#AB19 特征化：已点亮（aiEngaged）但未兜底注入的守军 ⇒ 现行判据**不解锁**（缺口仍在，待裁定）');
+// 负向（判据有敏感性）：把抽取原文里的判据 ③ 抹掉，同一组「未兜底」输入必须翻转成 true，
+//   证明上面的断言确实在执行页面源码、而不是恒定值。
+const srcMuted = srcSoft.replace(/garrisonFallbackApplied\s*!==\s*true/, 'false');
+ok(srcMuted !== srcSoft && softCase(true, 20, sFresh, srcMuted) === true,
+  '负向：抹掉判据 ③ 后同输入翻转 ⇒ 断言对页面源码敏感');
+ok(RULES.encounter.garrisonMode === savedMode && RULES.encounter.garrisonFallbackSeconds === savedSec,
+  `RULES.encounter 已还原（garrisonMode=${savedMode}，garrisonFallbackSeconds=${savedSec}）`);
+
 console.log(`\n=== 汇总：${pass} 通过 / ${fail} 失败 ===`);
 process.exit(fail === 0 ? 0 : 1);

@@ -149,6 +149,116 @@ function isSecondaryAutoType(type) {
   return SECONDARY_AUTO_TYPES.indexOf(type) >= 0 || type === 'turret';
 }
 
+// ================= 序 8 ⑤（2026-12-26 §4.232）：设计器武器选型 / 参数赋值面板（纯逻辑） =================
+// 规格：docs/specs/editor/designer-weapon-config.md「武器选择与赋值面板」。
+//   · 参数表 = WEAPON_DEFAULTS 对应项键集（按表生成输入行，禁止散落硬编码）；
+//   · 导出写 weapons.primary / weapons.secondary 的 type + stats 覆盖（现行契约；规格里的
+//     `fixedSecondary` 是 2026-10-29 旧稿字段名、未登记进契约，按现行契约落）。
+//   面板状态形态：{ primary: { type, stats, extra }, secondary: { type, stats, extra } }——
+//   stats 只放「与缺省不同」的覆盖；extra 放槽位对象里 type / stats 之外的额外键（原样回写）。
+
+/** 设计器主武器下拉的可选型别（= RULES.weaponTypes.primary；导弹主武器化未落地故不在内）。 */
+function designerPrimaryTypes() {
+  const R = (typeof RULES !== 'undefined' && RULES && RULES.weaponTypes) ? RULES.weaponTypes : {};
+  return Array.isArray(R.primary) ? R.primary.slice() : ['standard'];
+}
+
+/** 设计器副武器下拉的可选型别：无 + 型别池 6 型（池外旧键只在载入时作为「保留项」出现）。 */
+function designerSecondaryTypes() {
+  return ['none'].concat(SECONDARY_TYPE_POOL);
+}
+
+/**
+ * 载入：把 spec.weapons 归一成面板状态（深拷贝；缺省 standard / none）。
+ * @param {any} spec 车型 JSON
+ * @returns {any} { primary:{type,stats,extra}, secondary:{type,stats,extra} }
+ */
+function weaponsForDesigner(spec) {
+  const src = (spec && spec.weapons && typeof spec.weapons === 'object') ? spec.weapons : {};
+  const slot = (raw, defType) => {
+    const o = (raw && typeof raw === 'object') ? raw : {};
+    const extra = {};
+    for (const k of Object.keys(o)) if (k !== 'type' && k !== 'stats') extra[k] = JSON.parse(JSON.stringify(o[k]));
+    const stats = (o.stats && typeof o.stats === 'object' && !Array.isArray(o.stats)) ? JSON.parse(JSON.stringify(o.stats)) : {};
+    return { type: (typeof o.type === 'string' && o.type) ? o.type : defType, stats: stats, extra: extra };
+  };
+  return { primary: slot(src.primary, 'standard'), secondary: slot(src.secondary, 'none') };
+}
+
+/**
+ * 参数行：某型别的 WEAPON_DEFAULTS 键集里「数值 / 布尔」项，值取 stats 覆盖、缺省取缺省表。
+ *   字符串 / 数组 / 对象 / null 项是只读键（不生成输入行）；表外键（stats 有、缺省表没有）
+ *   也不生成输入行——由 weaponsForExport 原样保留。
+ * @param {'primary'|'secondary'} category
+ * @param {string} type
+ * @param {object} [stats] 当前覆盖
+ * @returns {any[]} [{ key, kind:'number'|'boolean', value, isDefault }]
+ */
+function weaponParamRows(category, type, stats) {
+  const def = getWeaponDefaults(category, type) || {};
+  const ov = (stats && typeof stats === 'object') ? stats : {};
+  const rows = [];
+  for (const key of Object.keys(def)) {
+    const d = def[key];
+    if (typeof d !== 'number' && typeof d !== 'boolean') continue;
+    const has = Object.prototype.hasOwnProperty.call(ov, key);
+    const v = has ? ov[key] : d;
+    if (typeof v !== typeof d) continue;          // 覆盖值类型与缺省不一致：跳过（防脏数据进输入框）
+    rows.push({ key: key, kind: typeof d === 'number' ? 'number' : 'boolean', value: v, isDefault: !has });
+  }
+  return rows;
+}
+
+/**
+ * 写回一行编辑结果（纯函数：返回新的 stats，不改入参）。
+ *   空串 / 等于缺省值 ⇒ 删键（不写覆盖）；非有限数值 ⇒ 原样返回（不改）；布尔按勾选写。
+ * @param {'primary'|'secondary'} category
+ * @param {string} type
+ * @param {object} stats 当前覆盖
+ * @param {string} key
+ * @param {any} rawValue 输入框原值（number / string / boolean）
+ * @returns {any} 新的 stats
+ */
+function weaponStatApply(category, type, stats, key, rawValue) {
+  const out = Object.assign({}, (stats && typeof stats === 'object') ? stats : {});
+  const def = getWeaponDefaults(category, type) || {};
+  if (typeof def[key] === 'boolean') {
+    if (rawValue === true || rawValue === false) {
+      if (rawValue === def[key]) delete out[key]; else out[key] = rawValue;
+    }
+    return out;
+  }
+  if (typeof def[key] !== 'number') return out;    // 表外键 / 只读键：不接受编辑
+  if (rawValue === '' || rawValue === null || rawValue === undefined) { delete out[key]; return out; }
+  const v = Number(rawValue);
+  if (!Number.isFinite(v)) return out;
+  if (v === def[key]) delete out[key]; else out[key] = v;
+  return out;
+}
+
+/**
+ * 导出：两槽都是缺省（standard / none）且 stats / extra 皆空 ⇒ 返回 null（不写 weapons 键，
+ * 与无 weapons 的旧车一致）；否则返回 { primary:{type,stats}, secondary:{type,stats} }
+ * （stats 恒写出，与已落盘的 8 台核心档同形）。
+ * @param {any} cfg 面板状态
+ * @returns {any|null}
+ */
+function weaponsForExport(cfg) {
+  const c = (cfg && typeof cfg === 'object') ? cfg : {};
+  const slot = (s, defType) => {
+    const o = (s && typeof s === 'object') ? s : {};
+    const out = { type: (typeof o.type === 'string' && o.type) ? o.type : defType, stats: Object.assign({}, o.stats || {}) };
+    const extra = (o.extra && typeof o.extra === 'object') ? o.extra : {};
+    for (const k of Object.keys(extra)) if (k !== 'type' && k !== 'stats') out[k] = JSON.parse(JSON.stringify(extra[k]));
+    return out;
+  };
+  const isEmpty = (s, defType) => s.type === defType && !Object.keys(s.stats).length && Object.keys(s).length === 2;
+  const primary = slot(c.primary, 'standard');
+  const secondary = slot(c.secondary, 'none');
+  if (isEmpty(primary, 'standard') && isEmpty(secondary, 'none')) return null;
+  return { primary: primary, secondary: secondary };
+}
+
 // 兼容旧坦克 JSON 转换为 weapons 结构
 function normalizeTankWeapons(spec) {
   if (!spec) return { primary: { type: 'standard', stats: {} }, secondary: { type: 'none', stats: {} } };
@@ -1111,6 +1221,9 @@ function updateSecondaryWeapon(t, dt, ctx) {
   if (!t || !t.weapons || !t.weapons.secondary) return false;
   const w = t.weapons.secondary;
   if (!w || w.type === 'none') return false;
+  // 序 8 ⑤（2026-12-26 §4.231，用户裁定）：自行火炮的副武器只在**副武器模式**运作
+  //   （主武器模式 / 切换中不运作——主副武器同一时间只有一个在线）。
+  if (isSpgVehicle(t) && spgModeOf(t) !== 'secondary') return false;
   // 序 8 ④-1：自动塔三型各自走自己的开火循环；旧键 turret 与 rws 同分支。
   if (w.type === 'agl') return updateSecondaryAgl(t, dt, ctx);
   if (w.type === 'sam') return updateSecondarySam(t, dt, ctx);
@@ -1123,6 +1236,7 @@ if (typeof module !== 'undefined' && module.exports) {
     WEAPON_DEFAULTS,
     getWeaponDefaults,
     normalizeTankWeapons,
+    designerPrimaryTypes, designerSecondaryTypes, weaponsForDesigner, weaponParamRows, weaponStatApply, weaponsForExport,
     SECONDARY_TYPE_POOL,
     SECONDARY_AUTO_TYPES,
     SECONDARY_LEGACY_TYPES,
@@ -1131,6 +1245,11 @@ if (typeof module !== 'undefined' && module.exports) {
     toggleSecondaryMode,
     isHowitzerMode,
     toggleHowitzer,
+    isSpgVehicle,
+    spgModeOf,
+    spgSpeedLimited,
+    toggleSpgMode,
+    updateSpgMode,
     updateSecondaryTurret,
     updateSecondaryAgl,
     updateSecondarySam,
@@ -1155,9 +1274,47 @@ if (typeof module !== 'undefined' && module.exports) {
 //   消费方：js/tank_fire.js（开火/落点/预检/装填）、js/tank_move.js（1/3 限速）、
 //   tank_battle.html（散布圈瞄准器 / F 状态角标）、js/tank_cards.js（模式升级卡的有效性判定）。
 function isHowitzerMode(t){
-  if (!(t && t.weapons && t.weapons.secondary && t.weapons.secondary.type === 'howitzer')) return false;
+  if (!(t && t.weapons)) return false;
+  // 序 8 ⑤（2026-12-26 §4.231，用户裁定）：主武器类型 howitzer（自行火炮）——曲射只在**主武器模式**
+  //   成立（`spgModeOf(t) === 'primary'`）；副武器模式与切换中主炮都不可击发。车辆 JSON 写
+  //   `weapons.primary.type = 'howitzer'`。槽位模式载体（副武器 howitzer + `_howitzerOn`）见下。
+  if (isSpgVehicle(t)) return spgModeOf(t) === 'primary';
+  if (!(t.weapons.secondary && t.weapons.secondary.type === 'howitzer')) return false;
   // 默认 true：只有**显式关闭**才算直射（`!== false` 而非真值判断——避免漏字段被当关闭）
   return t._howitzerOn !== false;
+}
+
+// 序 8 ⑤（2026-12-26 §4.231，用户裁定）：自行火炮（主武器类型 howitzer）的**主/副武器模式**。
+//   · 主武器模式（缺省）：主炮曲射可用、行进限速 1/3，副武器不运作；
+//   · 副武器模式：副武器运作、行进满速，主炮不可击发；
+//   · 切换**需要时间**（`RULES.weapons.spgModeSwitchSeconds`，占位值）：切换中主/副都不可用、仍限速。
+//   入口 = 副武器交互键（右键 / F）；状态 `t._spgMode`（目标模式）/ `t._spgSwitchT`（剩余切换秒数）。
+function isSpgVehicle(t) {
+  return !!(t && t.weapons && t.weapons.primary && t.weapons.primary.type === 'howitzer');
+}
+function spgModeOf(t) {
+  if (!isSpgVehicle(t)) return null;
+  if (t._spgSwitchT > 0) return 'switching';
+  return t._spgMode === 'secondary' ? 'secondary' : 'primary';
+}
+function spgSpeedLimited(t) {
+  const m = spgModeOf(t);
+  return m === 'primary' || m === 'switching';
+}
+function toggleSpgMode(t) {
+  if (!isSpgVehicle(t)) return null;
+  if (t._spgSwitchT > 0) return 'switching';
+  t._spgMode = (t._spgMode === 'secondary') ? 'primary' : 'secondary';
+  const R = (typeof RULES !== 'undefined' && RULES.weapons && typeof RULES.weapons.spgModeSwitchSeconds === 'number')
+    ? RULES.weapons.spgModeSwitchSeconds : 1.5;
+  t._spgSwitchT = Math.max(0, R);
+  t._howitzerBurst = null;   // 切走主武器：丢弃未打完的急速射追发队列
+  return t._spgMode;
+}
+function updateSpgMode(t, dt) {
+  if (!isSpgVehicle(t) || !(t._spgSwitchT > 0)) return false;
+  t._spgSwitchT = Math.max(0, t._spgSwitchT - (dt > 0 ? dt : 0));
+  return t._spgSwitchT > 0;
 }
 
 // #X5（2026-10-20 用户裁定）：曲射/直射**模式开关**——返回切换后的布尔值（true=曲射）。

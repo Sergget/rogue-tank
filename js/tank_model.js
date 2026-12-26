@@ -544,6 +544,14 @@ function roadBonusKmh(roadBonus){
 const TEAM_COLORS = { player: '#5c8cff', ally: '#7ed957', enemy: '#ff8a8a' };
 function teamColor(t){ return TEAM_COLORS[t.team] || TEAM_COLORS.enemy; }
 
+/**
+ * 把车型配置（tanks/*.json 规格）写入坦克实体：基础属性、车体 / 炮塔几何与装甲、线段模块、
+ * 武器与武器锚点、被动槽等，末尾 refreshStats 并回满血量。
+ * 武器按 spec 深拷贝（§4.231）并写基线快照 `tank._baseWeapons`（§4.232，供清卡 / 回滚还原）。
+ * @param {any} tank 目标坦克实体（由 makeTank 创建）
+ * @param {any} spec 车型配置；缺省字段保持实体当前值，`spec` 为空时直接返回
+ * @returns {void}
+ */
 function applyTankConfig(tank, spec){
   if (!spec) return;
   if (spec.hasTurret !== undefined) tank.hasTurret = spec.hasTurret; // legacy entries only
@@ -708,8 +716,21 @@ function applyTankConfig(tank, spec){
   }
 
   if (spec.weapons || spec.primary || spec.secondary) {
-    tank.weapons = (typeof _normalizeTankWeapons === 'function') ? _normalizeTankWeapons(spec) : (spec.weapons || tank.weapons);
+    // 序 8 ⑤（2026-12-26 §4.231）：**深拷贝** spec.weapons——卡牌安装主/副武器是就地改写
+    //   （type / stats / _spec 缓存），而各页 tank_model.js 先于 tank_weapons.js 加载 ⇒ 顶层
+    //   `_normalizeTankWeapons` 恒为 null ⇒ 原引用挂法会让玩家改到的对象同时属于 tankListData 条目
+    //   与同车型其它实体（友军 / 敌军 / 复活后重配）。车型 JSON 带 weapons 后这条路径才被走到。
+    tank.weapons = (typeof _normalizeTankWeapons === 'function')
+      ? _normalizeTankWeapons(spec)
+      : (spec.weapons ? JSON.parse(JSON.stringify(spec.weapons)) : tank.weapons);
   }
+  // 序 8 ⑤（2026-12-26 §4.232）：基线武器快照——清卡 / 单卡回滚（clearCardsFromTank）按它还原，
+  //   不会把车型固化的主/副武器抹成 standard/none。spec 不带 weapons 时基线 = standard/none。
+  try {
+    tank._baseWeapons = (spec.weapons || spec.primary || spec.secondary)
+      ? JSON.parse(JSON.stringify(tank.weapons))
+      : { primary: { type: 'standard', stats: {} }, secondary: { type: 'none', stats: {} } };
+  } catch (_e) { tank._baseWeapons = null; }
   if (spec.moduleSlots) {
     tank.moduleSlots = [...spec.moduleSlots];
   }
